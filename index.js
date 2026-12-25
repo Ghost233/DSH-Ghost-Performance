@@ -50,8 +50,10 @@ export function apply(ctx) {
             }
             try {
               switch (body?.action) {
+                case "allocation":
+                case "collections":
                 case "start":
-                  await monitor.start(body.seconds);
+                  await monitor.start(body.seconds, body.action === "start" ? "cpu" : body.action);
                   break;
                 case "stop":
                   await monitor.stop();

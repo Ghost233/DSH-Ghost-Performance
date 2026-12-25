@@ -1,5 +1,7 @@
 import { constants, performance, PerformanceObserver } from "node:perf_hooks";
 import { Session, url } from "node:inspector/promises";
+import { GCProfiler } from "node:v8";
+import { allocationSummary, collectionSummary, memory, overlap, percentiles, runtime } from "./diagnostics.js";
 
 const round = (n) => Math.round(n * 10) / 10;
 const mb = (n) => round(n / 1048576);
@@ -50,13 +52,16 @@ function gcStats(events, start, end) {
   for (const e of events) {
     if (e.end <= start || e.end - e.ms >= end) continue;
     const row = (result[e.kind] ??= { count: 0, totalMs: 0, maxMs: 0 });
+    (row.times ??= []).push(e.ms);
     row.count++;
     row.totalMs += Math.min(end, e.end) - Math.max(start, e.end - e.ms);
     row.maxMs = Math.max(row.maxMs, e.ms);
   }
   for (const item of Object.values(result)) {
-    item.maxMs = round(item.maxMs);
-    item.totalMs = round(item.totalMs);
+    Object.assign(item, percentiles(item.times));
+    delete item.times;
+    item.maxMs = Math.round(item.maxMs * 1000) / 1000;
+    item.totalMs = Math.round(item.totalMs * 1000) / 1000;
   }
   return result;
 }
@@ -76,6 +81,7 @@ export function summarize(profile, started, ended, stalls, gc = []) {
     .map((s) => ({
       start: Math.max(started, s.start),
       end: Math.min(ended, s.end),
+      profilerPhases: s.profilerPhases ?? [],
       hits: new Map(),
     }));
   let time = ended - (profile.endTime - profile.startTime) / 1000,
@@ -189,14 +195,26 @@ export function summarize(profile, started, ended, stalls, gc = []) {
       }
       return {
         at: wall(w.end),
+        profilerPhases: w.profilerPhases,
         ms: round(w.end - w.start),
         gc: gcStats(gc, w.start, w.end),
+        gcOverlapMs: overlap(gc, w.start, w.end),
         samples: count,
         chainCount: best,
         ...trace(winner),
       };
     }),
   };
+}
+
+// Measure Inspector round trips with the same monotonic clock as the drift timer.
+async function measure(r, phase, operation) {
+  const span = (r.phases[phase] = { start: now(), end: Infinity, stalls: [] });
+  try {
+    return await operation();
+  } finally {
+    span.end = now();
+  }
 }
 
 export class Monitor {
@@ -235,7 +253,17 @@ export class Monitor {
       start = this.tickAt + 100;
     this.tickAt = end;
     this.max = Math.max(this.max, end - start);
-    if (end - start >= 50) keep(this.stalls, { start, end }, 256);
+    if (end - start >= 50) {
+      const profilerPhases = [];
+      for (const [key, span] of Object.entries(this.recording?.phases ?? {})) {
+        if (span.start < end && span.end > start) {
+          profilerPhases.push(key);
+          span.stalls.push({ at: wall(end), ms: round(end - start) });
+        }
+      }
+      keep(this.stalls, { start, end, profilerPhases }, 256);
+    }
+    this.recording?.afterTick?.();
     const elapsed = end - this.last;
     if (elapsed < 990) return;
     const cpu = process.cpuUsage(),
@@ -252,6 +280,7 @@ export class Monitor {
         ),
         rss: mb(mem.rss),
         heap: mb(mem.heapUsed),
+        ...memory(mem),
         delay: round(this.max),
         gc: gc.length,
         gcMs: round(gc.reduce((sum, e) => sum + e.ms, 0)),
@@ -267,11 +296,17 @@ export class Monitor {
       since = now() - 120000;
     return {
       version: 1,
+      hostVersion: "1.0.4",
+      runtime,
+      gcWindow: gcStats(this.gc, since, since + 120000),
+      collections: this.collections ?? null,
+      allocation: this.allocation ?? null,
       enabled: !!this.clock,
       error: this.error,
       history: this.history.filter((p) => p.at >= wall(since)),
       recording: r
         ? {
+            mode: r.mode,
             phase: r.phase,
             seconds: r.seconds,
             left: Math.max(0, Math.ceil(r.seconds - (now() - r.start) / 1000)),
@@ -281,8 +316,10 @@ export class Monitor {
         .filter((s) => s.end >= since)
         .map((s) => ({
           at: wall(s.end),
+          profilerPhases: s.profilerPhases,
           ms: round(s.end - s.start),
-          gc: this.gc.some((g) => g.end >= s.start && g.end - g.ms <= s.end),
+          gc: this.gc.some((g) => g.end > s.start && g.end - g.ms < s.end),
+          gcOverlapMs: overlap(this.gc, Math.max(s.start, since), s.end),
         })),
       reportId: this.report?.started ?? null,
       ...(this.report && known === String(this.report.started)
@@ -290,28 +327,44 @@ export class Monitor {
         : { report: this.report, previous: this.previous }),
     };
   }
-  async start(seconds) {
+  async start(seconds, mode = "cpu") {
     if (
+      !["cpu", "allocation", "collections"].includes(mode) ||
       ![10, 30, 60].includes(seconds) ||
       !this.clock ||
       this.recording ||
       url()
     )
       throw new Error("busy");
-    const session = new Session();
+    const session = mode === "collections" ? null : new Session();
     const r = (this.recording = {
       session,
+      mode,
       seconds,
       start: now(),
       phase: "starting",
+      phases: {},
     });
     this.error = null;
     try {
-      session.connect();
-      await session.post("Profiler.enable");
-      await session.post("Profiler.setSamplingInterval", { interval: 2000 });
-      r.start = now();
-      await session.post("Profiler.start");
+      if (mode === "collections") {
+        r.profiler = new GCProfiler();
+        r.profiler.start();
+      } else {
+        session.connect();
+        if (mode === "allocation") {
+          await measure(r, "start", () => session.post("HeapProfiler.startSampling", {
+            samplingInterval: 131072, includeObjectsCollectedByMajorGC: true,
+            includeObjectsCollectedByMinorGC: true,
+          }));
+        } else {
+          await measure(r, "enable", () => session.post("Profiler.enable"));
+          await session.post("Profiler.setSamplingInterval", { interval: 2000 });
+          r.start = now();
+          await measure(r, "start", () => session.post("Profiler.start"));
+        }
+      }
+      if (mode !== "cpu") r.start = now();
       if (this.recording !== r) throw new Error("disposed");
       r.phase = "running";
       r.timer = setTimeout(
@@ -320,7 +373,7 @@ export class Monitor {
       ).unref();
     } catch {
       this.release(r);
-      this.error = "CPU 采样启动失败";
+      this.error = "采样启动失败";
       throw new Error("start");
     }
   }
@@ -331,14 +384,48 @@ export class Monitor {
     r.phase = "stopping";
     try {
       const end = now();
-      const { profile } = await r.session.post("Profiler.stop");
+      const timing = { started: wall(r.start), ended: wall(end), durationMs: round(end - r.start) };
+      if (r.mode === "collections") {
+        const profiler = r.profiler;
+        r.profiler = null;
+        const profile = profiler.stop();
+        this.collections = { ...timing, ...collectionSummary(profile.statistics) };
+        return;
+      }
+      if (r.mode === "allocation") {
+        const { profile } = await measure(r, "stop", () => r.session.post("HeapProfiler.stopSampling"));
+        if (!this.disposed) this.allocation = { ...timing, ...allocationSummary(profile.head, frame) };
+        return;
+      }
+      const { profile } = await measure(r, "stop", () =>
+        r.session.post("Profiler.stop"),
+      );
+      // A blocked stop may have delayed the drift callback past the CPU window.
+      if (!this.disposed && now() >= this.tickAt + 100) {
+        this.clock.ref();
+        await new Promise((resolve) => {
+          r.afterTick = resolve;
+        });
+        this.clock?.unref();
+      }
       if (!this.disposed) {
         const next = summarize(profile, r.start, end, this.stalls, this.gc);
+        next.profiler = Object.fromEntries(
+          Object.entries(r.phases).map(([key, span]) => [
+            key,
+            {
+              at: wall(span.start),
+              ms: round(span.end - span.start),
+              stalls: span.stalls,
+            },
+          ]),
+        );
+        next.runningMs = round(end - r.phases.start.end);
         this.previous = this.report;
         this.report = next;
       }
     } catch {
-      this.error = "CPU 采样结束失败";
+      this.error = "采样结束失败";
       throw new Error("stop");
     } finally {
       this.release(r);
@@ -346,7 +433,9 @@ export class Monitor {
   }
   release(r) {
     clearTimeout(r.timer);
-    r.session.disconnect();
+    r.afterTick?.();
+    r.profiler?.stop();
+    r.session?.disconnect();
     if (this.recording === r) this.recording = null;
   }
   reset() {
@@ -357,6 +446,7 @@ export class Monitor {
     this.error = null;
     this.report = null;
     this.previous = null;
+    this.allocation = this.collections = null;
     this.max = 0;
     this.cpu = process.cpuUsage();
     this.tickAt = this.last = now();

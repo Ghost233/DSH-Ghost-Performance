@@ -3,6 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require("react"),
       h = React.createElement;
+    const clientVersion = "1.0.4";
     let t;
     const dict = {
       zh: {
@@ -112,6 +113,16 @@ window.__ModuleLoader__.load({
       },
     };
     Object.assign(dict.zh, {
+      profTiming: "采样器耗时",
+      profHint:
+        "显示各阶段调用耗时和重合的定时器延迟。重合不能证明因果，停止阶段不计入 CPU 热点。",
+      profRunning: "启动完成至停止请求",
+      profOther: "未与启停阶段重合",
+      profOverlap: "延迟重合",
+      clientVer: "面板",
+      unknownVer: "版本未知",
+      mismatch:
+        "前后端版本不同或 Host 未提供版本。请先导出报告，再择时重启 DSH 服务。",
       functions: "函数",
       packages: "模块",
       events: "逐次停顿",
@@ -146,10 +157,22 @@ window.__ModuleLoader__.load({
       emptyCompare: "再完成一次采样即可对比。",
       trunc: "其余上层已截断",
       maxLag: "最大延迟",
+      legacy:
+        "旧版 Host 仅提供基础热点。导出包含最近一次采样摘要。",
       lastTwo:
-        "本机内存保留最近两份采样摘要。导出含模块名、函数名和相对文件名，不含会话正文。",
+        "保留两份 CPU 摘要及最近一次 GC 和分配采样。导出含模块名、函数名和相对文件名，不含会话正文。",
     });
     Object.assign(dict.en, {
+      profTiming: "Profiler timing",
+      profHint:
+        "Calls and overlapping timer delays are shown separately. Overlap does not prove causation. Stop is outside the CPU profile.",
+      profRunning: "Start completion to stop request",
+      profOther: "No overlap with profiler controls",
+      profOverlap: "Overlapping delay",
+      clientVer: "Panel",
+      unknownVer: "Unknown version",
+      mismatch:
+        "Versions differ or the Host did not report a version. Export first, then restart the DSH service when convenient.",
       functions: "Functions",
       packages: "Modules",
       events: "Stalls",
@@ -185,17 +208,84 @@ window.__ModuleLoader__.load({
       emptyCompare: "Complete another recording to compare.",
       trunc: "More callers omitted",
       maxLag: "Peak lag",
+      legacy:
+        "Older Host reports include basic hotspots only. Export JSON before restarting the DSH service to enable detailed analysis.",
       lastTwo:
-        "Two summaries retained in memory. Export includes module, function and file names, without chat content.",
+        "Keeps two CPU reports and the latest GC and allocation profiles. Exports include module, function and file names, without chat content.",
+    });
+    Object.assign(dict.zh, {
+      memory: "V8 内存分区",
+      young: "新生代",
+      old: "老生代",
+      large: "大对象",
+      otherSpace: "其他分区",
+      spaceHint: "已用 / 当前分区大小（MiB）。ArrayBuffer 已计入外部内存。",
+      external: "外部内存",
+      limit: "堆上限",
+      flags: "启动参数（仅显示显式数值）",
+      windowGC: "近两分钟 GC",
+      overlap: "与 GC 重合",
+      unionHint: "仅统计 ≥ 50 ms 的延迟。时间重合不代表因果。",
+      kind: "类型",
+      eventsGC: "次数",
+      sumGC: "累计 ms",
+      mode: "采样类型",
+      collections: "GC 前后堆变化",
+      allocation: "对象分配",
+      measure: "限时诊断",
+      gcHelp: "记录每次 GC 前后的 JS 堆用量。仅在采样时开启，有额外开销。",
+      allocHelp: "按约 128 KiB 间隔抽样，含已回收对象。启动和停止可能短暂卡顿。",
+      before: "回收前",
+      after: "回收后",
+      delta: "变化",
+      lastGC: "最近 8 次 · MiB，导出最多 256 次",
+      sites: "按分配位置估算，非当前存活内存",
+      noSites: "本次未捕获分配样本",
+      location: "模块 / 函数",
+      auto: "未检测到显式数值参数",
+      sampleNote: "分位数按事件耗时计算，小样本仅供参考。",
+    });
+    Object.assign(dict.en, {
+      memory: "V8 memory spaces",
+      young: "Young",
+      old: "Old",
+      large: "Large objects",
+      otherSpace: "Other spaces",
+      spaceHint: "Used / current space size (MiB). External includes ArrayBuffers.",
+      external: "External",
+      limit: "Heap limit",
+      flags: "Explicit numeric startup flags",
+      windowGC: "GC · last 2 min",
+      overlap: "GC overlap",
+      unionHint: "Delays ≥ 50 ms only. Overlap does not imply causation.",
+      kind: "Type",
+      eventsGC: "Count",
+      sumGC: "Total ms",
+      mode: "Profile type",
+      collections: "GC heap changes",
+      allocation: "Allocations",
+      measure: "Timed diagnostics",
+      gcHelp: "Records heap size before and after GC. Adds overhead while active.",
+      allocHelp: "Samples about every 128 KiB, including collected objects. Starting and stopping can pause the host.",
+      before: "Before",
+      after: "After",
+      delta: "Change",
+      lastGC: "Latest 8 · MiB, up to 256 exported",
+      sites: "Estimated by site, not live memory",
+      noSites: "No sampled allocations",
+      location: "Module / function",
+      auto: "No explicit numeric flags detected",
+      sampleNote: "Percentiles use event durations. Small samples are indicative only.",
     });
     const css = `
+      .gp-memory{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.gp-memory summary{cursor:pointer;font-weight:600;padding:8px 0}.gp-scroll{overflow-x:auto}.gp-memory table{width:100%;border-collapse:collapse;font-size:13px}.gp-memory caption{text-align:left;color:var(--muted);padding-top:6px}.gp-memory :is(th,td){padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}.gp-memory th:first-child{text-align:left;white-space:normal;min-width:5em}.gp-memory th[scope=row]{font-weight:500}.gp-spaces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px;margin:8px 0}.gp-spaces>div{background:var(--soft);border-radius:9px;padding:10px}.gp-spaces meter{display:block;width:100%}.gp-panel .gp-maincontent{grid-template-columns:minmax(0,1fr)}
       .gp-report details{border-bottom:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}.gp-report summary{cursor:pointer}.gp-report strong{color:var(--blue)}.gp-chain{background:var(--soft);border-radius:10px;padding:12px;margin-top:6px;line-height:1.8}.gp-gc{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}.gp-report table{width:100%;table-layout:fixed;border-collapse:collapse;font:inherit;margin:10px 0}.gp-report :is(td,th){text-align:right;padding:7px 3px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.gp-report :is(td,th):first-child{text-align:left;width:46%}.gp-report summary:focus-visible{outline:2px solid var(--blue)}
       .gp-panel{--ink:var(--dsw-alias-label-primary,#172842);--blue:#2554cb;--soft:#eff4ff;--muted:var(--dsw-alias-label-secondary,#506380);--line:var(--dsw-alias-border-l1,#d6e0ef);--paper:var(--dsw-alias-bg-l1,white);background:var(--paper);color:var(--ink);width:min(740px,94vw);max-height:88dvh;overscroll-behavior:contain;box-sizing:border-box;border:1px solid var(--line);border-radius:18px;padding:0;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
       .gp-panel::backdrop{background:#101d3990}.gp-panel *{box-sizing:border-box}.gp-panel header,.gp-actions,.gp-heading{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.gp-panel header{position:sticky;top:0;background:var(--paper);z-index:1;padding:15px 20px;border-bottom:1px solid var(--line)}
       .gp-panel h2,.gp-panel h3{margin:0;font-size:16px;color:inherit}.gp-panel h2{font-size:18px}.gp-panel .gp-spacer{flex:1}.gp-panel .gp-maincontent{padding:18px 20px;display:grid;gap:16px}.gp-panel section{min-width:0}.gp-panel small,.gp-muted{font-size:13px;color:var(--muted)}
       .gp-panel button,.gp-panel select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:6px 11px;border-radius:9px;cursor:pointer}.gp-panel button:hover{background:var(--soft)}.gp-panel button:focus-visible,.gp-panel select:focus-visible{outline:3px solid #679efe}.gp-panel button:disabled{opacity:.55;cursor:default}.gp-panel button.gp-main{background:var(--blue);color:var(--paper);border-color:var(--blue);font-weight:650}.gp-panel button[aria-pressed=true]{background:var(--soft);color:var(--blue);border-color:var(--blue)}
       .gp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.gp-metric{border-radius:12px;background:var(--soft);padding:12px}.gp-metric b{display:block;font-size:22px;letter-spacing:-.6px}.gp-metric em{font:12px system-ui;margin-left:4px}.gp-heading{margin-bottom:8px}.gp-plot{height:94px;display:flex;align-items:end;gap:1px;position:relative;border-bottom:1px solid var(--line);background:var(--soft);border-radius:10px 10px 0 0;overflow:hidden}.gp-plot i{flex:1;background:#4c83e8;min-width:0}.gp-plot i.hot{background:#e97832}.gp-plot span{position:absolute;width:100%;left:0;border-top:1px dashed #cb692c;text-align:right;color:var(--ink);font-size:12px;line-height:18px}.gp-plot span b{background:var(--paper);padding:0 5px}.gp-panel ol{list-style:none;padding:0;margin:6px 0}.gp-panel li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}.gp-panel li>div{flex:1;min-width:0;overflow-wrap:anywhere}.gp-panel li strong{color:var(--blue)}.gp-panel .gp-badge{border-radius:8px;background:var(--soft);padding:3px 8px;color:var(--blue);font-size:13px}.gp-panel .gp-alert{color:#b44b15}.gp-panel .gp-actions{margin-top:9px}.gp-panel progress{width:100%;accent-color:var(--blue)}
-      @media(max-width:560px){.gp-grid{grid-template-columns:1fr 1fr}.gp-panel .gp-maincontent,.gp-panel header{padding:12px}.gp-panel .gp-metric b{font-size:20px}}
+      @media(max-width:560px){.gp-memory :is(th,td){padding:5px 3px}.gp-memory th:first-child{min-width:3.5em}.gp-grid{grid-template-columns:1fr 1fr}.gp-panel .gp-maincontent,.gp-panel header{padding:12px}.gp-panel .gp-metric b{font-size:20px}}
       @media(prefers-color-scheme:dark){.gp-panel{--paper:#152238;--ink:#f2f6ff;--muted:#b9c8df;--blue:#96bdff;--soft:#203554;--line:#38506e}.gp-panel .gp-alert{color:#ffbe8b}}
     `;
     const time = (t) =>
@@ -204,7 +294,16 @@ window.__ModuleLoader__.load({
       h("button", { type: "button", onClick, ...props }, label);
     function download(data) {
       const url = URL.createObjectURL(
-        new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
+        new Blob(
+          [
+            JSON.stringify(
+              { ...data, clientVersion, hostVersion: data.hostVersion ?? null },
+              null,
+              2,
+            ),
+          ],
+          { type: "application/json" },
+        ),
       );
       const link = document.createElement("a");
       link.href = url;
@@ -283,7 +382,8 @@ window.__ModuleLoader__.load({
                   h(
                     "div",
                     { className: "gp-muted" },
-                    s.gc ? t("gcHit") : t("noGC"),
+                    s.gcOverlapMs != null ? `${t("overlap")} ${s.gcOverlapMs} ms` : s.gc ? t("gcHit") : t("noGC"),
+                    phaseLabel(s),
                   ),
                   h("strong", null, s.ms, " ms"),
                 ),
@@ -294,6 +394,43 @@ window.__ModuleLoader__.load({
     }
     const pct = (n, d) => (d ? ((100 * n) / d).toFixed(1) + "%" : "—");
     const stamp = (ms) => time(ms) + "." + String(ms % 1000).padStart(3, "0");
+    function phaseLabel(s) {
+      return s.profilerPhases?.length
+        ? " · " + s.profilerPhases.map((k) => "Profiler." + k).join(" / ")
+        : "";
+    }
+    function Timing({ r }) {
+      return h(
+        "div",
+        { className: "gp-chain" },
+        h("b", null, t("profTiming")),
+        ...Object.entries(r.profiler).map(([key, p]) =>
+          h(
+            "div",
+            { key },
+            `Profiler.${key} · ${p.ms} ms`,
+            ...p.stalls.map((s) =>
+              h(
+                "div",
+                { className: "gp-muted", key: s.at },
+                `${t("profOverlap")} · ${stamp(s.at)} · ${s.ms} ms`,
+              ),
+            ),
+          ),
+        ),
+        h(
+          "div",
+          null,
+          `${t("profRunning")} · ${(r.runningMs / 1000).toFixed(3)} s`,
+        ),
+        h(
+          "div",
+          null,
+          `${t("profOther")} · ${r.stalls.filter((s) => !s.profilerPhases?.length).length} / ${r.stalls.length}`,
+        ),
+        h("small", null, t("profHint")),
+      );
+    }
     function GC({ gc }) {
       return h(
         "div",
@@ -403,12 +540,30 @@ window.__ModuleLoader__.load({
     function Report({ r, prev }) {
       const [only, setOnly] = React.useState(false),
         [tab, select] = React.useState("functions");
+      const legacy = !r.gc || !Array.isArray(r.modules);
       const base = only ? r.matched : r.active,
         rows = only ? r.duringStalls : r.hotspots,
         pkgs = only ? r.modulesDuringStalls : r.modules;
       const showScope = tab === "functions" || tab === "packages";
       let content;
-      if (tab === "compare") content = h(Comparison, { r, prev });
+      if (legacy)
+        content = !base
+          ? h("p", null, only ? t("noHit") : t("idle"))
+          : rows.map((row, i) =>
+              h(
+                "div",
+                { key: i },
+                h("b", null, pct(row.count, base)),
+                ` · ${row.module} · ${row.fn} · ${row.count} / ${base}`,
+                row.caller &&
+                  h(
+                    "div",
+                    { className: "gp-muted" },
+                    `${t("caller")}${row.caller.module} / ${row.caller.fn} ${row.caller.source || ""}`,
+                  ),
+              ),
+            );
+      else if (tab === "compare") content = h(Comparison, { r, prev });
       else if (tab === "events")
         content = r.stalls.length
           ? h(
@@ -422,6 +577,7 @@ window.__ModuleLoader__.load({
                     "summary",
                     null,
                     stamp(s.at),
+                    phaseLabel(s),
                     " · ",
                     h("strong", null, s.ms, " ms"),
                     " · ",
@@ -431,6 +587,7 @@ window.__ModuleLoader__.load({
                     s.chain[0] && " · " + s.chain[0].fn,
                   ),
                   h(GC, { gc: s.gc }),
+                  s.gcOverlapMs != null && h("small", null, t("overlap"), " ", s.gcOverlapMs, " ms"),
                   s.samples
                     ? h(Chain, { row: s })
                     : h("small", null, t("noHit")),
@@ -520,21 +677,25 @@ window.__ModuleLoader__.load({
         h(
           "div",
           { className: "gp-muted" },
-          `${(r.durationMs / 1000).toFixed(1)} s · ${r.samples} ${t("count")} · ${r.active} ${t("nonIdle")} · ${t("eventCount")} ${r.stalls.length}`,
+          legacy
+            ? `${r.samples} ${t("count")} · ${r.active} ${t("nonIdle")}`
+            : `${(r.durationMs / 1000).toFixed(1)} s · ${r.samples} ${t("count")} · ${r.active} ${t("nonIdle")} · ${t("eventCount")} ${r.stalls.length}`,
         ),
-        h(GC, { gc: r.gc }),
-        h("small", null, t("gcTip")),
-        h(
-          "div",
-          { className: "gp-actions" },
-          ...["functions", "packages", "events", "compare"].map((k) =>
-            button(t(k), () => select(k), {
-              key: k,
-              "aria-pressed": tab === k,
-            }),
+        r.profiler && h(Timing, { r }),
+        !legacy && h(GC, { gc: r.gc }),
+        !legacy && h("small", null, t("gcTip")),
+        !legacy &&
+          h(
+            "div",
+            { className: "gp-actions" },
+            ...["functions", "packages", "events", "compare"].map((k) =>
+              button(t(k), () => select(k), {
+                key: k,
+                "aria-pressed": tab === k,
+              }),
+            ),
           ),
-        ),
-        showScope &&
+        (legacy || showScope) &&
           h(
             "div",
             { className: "gp-actions" },
@@ -545,6 +706,59 @@ window.__ModuleLoader__.load({
         content,
       );
     }
+    function table(caption, headings, rows) {
+      return h("div", { className: "gp-scroll", tabIndex: 0 },
+        h("table", null, h("caption", null, caption),
+          h("thead", null, h("tr", null, ...headings.map(x => h("th", { key: x, scope: "col" }, x)))),
+          h("tbody", null, ...rows.map((cells, i) => h("tr", { key: i },
+            ...cells.map((x, j) => j ? h("td", { key: j }, x) : h("th", { key: j, scope: "row" }, x)))))));
+    }
+
+    function Memory({ data }) {
+      const p = data.history.at(-1), rt = data.runtime;
+      const rows = Object.entries(data.gcWindow);
+      const total = data.stalls.reduce((n, e) => n + e.ms, 0);
+      const overlap = data.stalls.reduce((n, e) => n + e.gcOverlapMs, 0);
+      return h("section", { className: "gp-memory" },
+        h("h3", null, t("windowGC")),
+        h("div", null, t("overlap"), " ", h("b", null, overlap.toFixed(1), " ms"), " / ", total.toFixed(1), " ms"),
+        h("small", null, t("unionHint")),
+        rows.length ? table(t("sampleNote"), [t("kind"), t("eventsGC"), t("sumGC"), "P95 ms", "P99 ms", t("longest") + " ms"],
+          rows.map(([k, r]) => [t(k), r.count, r.totalMs, r.p95Ms, r.p99Ms, r.maxMs]))
+          : h("p", null, t("gcEmpty")),
+        h("details", null, h("summary", null, t("memory"), " · Node ", rt.node, " · V8 ", rt.v8),
+          h("small", null, t("spaceHint")),
+          p?.spaces && h("div", { className: "gp-spaces" },
+            ...["young", "old", "large", "other"].map(key => {
+              const space = p.spaces[key];
+              if (!space) return null;
+              const label = t(key === "other" ? "otherSpace" : key);
+              return h("div", { key }, h("b", null, label), " ", space.used, " / ", space.size,
+                h("meter", { "aria-label": label, max: space.size || 1, value: space.used }));
+            })),
+          p?.spaces && h("div", null, `${t("external")} ${p.external} MiB · ArrayBuffer ${p.arrayBuffers} MiB`),
+          h("div", null, t("limit"), " ", rt.heapLimitMiB, " MiB"),
+          h("small", null, t("flags")),
+          h("div", null, Object.entries(rt.flags).map(([k, v]) => `--${k}=${v}`).join(" · ") || t("auto"))));
+    }
+
+    function DiagnosticResult({ data }) {
+      const c = data.collections, a = data.allocation;
+      const title = (label, r) => `${t(label)} · ${time(r.started)} · ${(r.durationMs / 1000).toFixed(1)} s`;
+      return h(React.Fragment, null,
+        c && h("section", { className: "gp-memory" },
+          h("h3", null, title("collections", c)),
+          c.count ? table(t("sampleNote"), [t("kind"), t("eventsGC"), t("sumGC"), "P95 ms", "P99 ms"],
+            c.types.map(r => [r.type, r.count, r.totalMs, r.p95Ms, r.p99Ms])) : t("gcEmpty"),
+          c.count > 0 && table(t("lastGC"), [t("kind"), "ms", t("before"), t("after"), t("delta")],
+            c.events.slice(-8).reverse().map(r => [r.gcType, r.ms, r.beforeMiB, r.afterMiB, r.deltaMiB]))),
+        a && h("section", { className: "gp-memory" },
+          h("h3", null, title("allocation", a)),
+          a.bytes ? table(t("sites"), [t("location"), "MiB", "%"],
+            a.sites.map(r => [[r.module, r.fn, r.source].filter(Boolean).join(" / "),
+              (r.bytes / 1048576).toFixed(2), (100 * r.bytes / a.bytes).toFixed(1)])) : t("noSites")));
+    }
+
     function Panel({ close }) {
       const known = React.useRef(null),
         ref = React.useRef(null),
@@ -552,6 +766,7 @@ window.__ModuleLoader__.load({
       const [data, set] = React.useState(null),
         [busy, setBusy] = React.useState(false),
         [seconds, setSeconds] = React.useState(10),
+        [choice, setMode] = React.useState("cpu"),
         [error, fail] = React.useState("");
       async function request(action) {
         if (!action && current.current) return;
@@ -624,6 +839,7 @@ window.__ModuleLoader__.load({
         };
       }, []);
       const rec = data?.recording,
+        mode = rec?.mode ?? (data?.runtime ? choice : "cpu"),
         enabled = data?.enabled;
       return h(
         "dialog",
@@ -664,15 +880,36 @@ window.__ModuleLoader__.load({
               React.Fragment,
               null,
               !enabled && h("small", null, t("saved")),
+              h(
+                "div",
+                null,
+                h(
+                  "small",
+                  null,
+                  `${t("clientVer")} ${clientVersion} · Host ${data.hostVersion || t("unknownVer")}`,
+                ),
+                data.hostVersion !== clientVersion &&
+                  h(
+                    "div",
+                    { role: "status", className: "gp-alert" },
+                    t("mismatch"),
+                  ),
+              ),
               h(Stats, { data }),
+              data.runtime && h(Memory, { data }),
               h(
                 "section",
                 null,
-                h("h3", null, t("diagnosis")),
-                h("small", null, t("overhead")),
+                h("h3", null, t(data.runtime ? "measure" : "diagnosis")),
+                h("small", null, t(mode === "collections" ? "gcHelp" : mode === "allocation" ? "allocHelp" : "overhead")),
                 h(
                   "div",
                   { className: "gp-actions" },
+                  data.runtime && h("select", {
+                    "aria-label": t("mode"), value: mode, disabled: busy || !!rec,
+                    onChange: e => setMode(e.target.value),
+                  }, ...["cpu", "collections", "allocation"].map(k =>
+                    h("option", { key: k, value: k }, k === "cpu" ? "CPU" : t(k)))),
                   rec
                     ? h(
                         "b",
@@ -695,7 +932,7 @@ window.__ModuleLoader__.load({
                       ),
                   button(
                     rec ? t("stop") : t("start"),
-                    () => request(rec ? "stop" : "start"),
+                    () => request(rec ? "stop" : mode === "cpu" ? "start" : mode),
                     {
                       className: "gp-main",
                       disabled:
@@ -717,6 +954,7 @@ window.__ModuleLoader__.load({
                   }),
                 data.error && h("p", { role: "alert" }, data.error),
               ),
+              data.runtime && h(DiagnosticResult, { data }),
               data.report &&
                 h(Report, {
                   key: data.reportId,
@@ -726,7 +964,7 @@ window.__ModuleLoader__.load({
               h(
                 "section",
                 null,
-                h("small", null, t("lastTwo")),
+                h("small", null, t("reportId" in data ? "lastTwo" : "legacy")),
                 h(
                   "div",
                   { className: "gp-actions" },

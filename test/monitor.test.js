@@ -276,3 +276,35 @@ test("deep stacks stay bounded, paths and URL parameters are never exported", ()
   assert.equal(r.modules[0].inclusive, 1);
   assert.doesNotMatch(JSON.stringify(r), /private|token|secret|Users/);
 });
+
+test("profiler overhead is measured and delayed ticks retain raw stalls", async (t) => {
+  const { Session } = await import("node:inspector/promises");
+  const original = Session.prototype.post;
+  t.mock.method(Session.prototype, "post", function (method, ...args) {
+    if (["Profiler.start", "Profiler.stop"].includes(method)) {
+      const until = performance.now() + 180;
+      while (performance.now() < until) {}
+    }
+    return original.call(this, method, ...args);
+  });
+  const m = new Monitor();
+  t.after(() => m.dispose());
+  await m.start(10);
+  await wait(140);
+  await m.stop();
+  await wait(120);
+  const { hostVersion, report, stalls } = m.state();
+  assert.equal(hostVersion, "1.0.4");
+  assert.ok(report.profiler.enable.ms >= 0);
+  for (const phase of ["start", "stop"]) {
+    assert.ok(report.profiler[phase].ms >= 179);
+    assert.ok(
+      stalls.some((s) => s.profilerPhases.includes(phase) && s.ms >= 50),
+    );
+  }
+  assert.ok(report.stalls.some((s) => s.profilerPhases.includes("start")));
+  assert.ok(!report.stalls.some((s) => s.profilerPhases.includes("stop")));
+  assert.ok(report.profiler.stop.stalls.length);
+  m.reset();
+  assert.deepEqual(m.state().stalls, []);
+});
