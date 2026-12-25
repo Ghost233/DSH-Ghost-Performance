@@ -1,4 +1,4 @@
-import { performance, PerformanceObserver } from "node:perf_hooks";
+import { constants, performance, PerformanceObserver } from "node:perf_hooks";
 import { Session, url } from "node:inspector/promises";
 
 const round = (n) => Math.round(n * 10) / 10;
@@ -39,75 +39,163 @@ function frame(f) {
   return { module, fn, source };
 }
 
-export function summarize(profile, started, ended, stalls) {
+const gcKinds = new Map([
+  [constants.NODE_PERFORMANCE_GC_MAJOR, "major"],
+  [constants.NODE_PERFORMANCE_GC_MINOR, "minor"],
+  [constants.NODE_PERFORMANCE_GC_INCREMENTAL, "incremental"],
+  [constants.NODE_PERFORMANCE_GC_WEAKCB, "weak"],
+]);
+function gcStats(events, start, end) {
+  const result = {};
+  for (const e of events) {
+    if (e.end <= start || e.end - e.ms >= end) continue;
+    const row = (result[e.kind] ??= { count: 0, totalMs: 0, maxMs: 0 });
+    row.count++;
+    row.totalMs += Math.min(end, e.end) - Math.max(start, e.end - e.ms);
+    row.maxMs = Math.max(row.maxMs, e.ms);
+  }
+  for (const item of Object.values(result)) {
+    item.maxMs = round(item.maxMs);
+    item.totalMs = round(item.totalMs);
+  }
+  return result;
+}
+
+export function summarize(profile, started, ended, stalls, gc = []) {
   const nodes = new Map(),
     parents = new Map();
-  for (const n of profile.nodes) {
-    nodes.set(n.id, frame(n.callFrame));
-    for (const id of n.children || []) parents.set(id, n.id);
+  for (const node of profile.nodes) {
+    nodes.set(node.id, node.callFrame);
+    for (const id of node.children || []) parents.set(id, node.id);
   }
-  const all = new Map(),
-    blocked = new Map();
-  const samples = profile.samples || [];
+  const samples = profile.samples || [],
+    durationMs = ended - started;
+  const unit = durationMs / Math.max(1, samples.length);
+  const windows = stalls
+    .filter((s) => s.end > started && s.start < ended)
+    .map((s) => ({
+      start: Math.max(started, s.start),
+      end: Math.min(ended, s.end),
+      hits: new Map(),
+    }));
+  let time = ended - (profile.endTime - profile.startTime) / 1000,
+    index = 0,
+    active = 0,
+    matched = 0;
   const totals = new Map();
-  let active = 0,
-    matched = 0,
-    index = 0;
-  let t = ended - (profile.endTime - profile.startTime) / 1000;
-  const windows = stalls.filter((s) => s.end >= started && s.start <= ended);
   for (let i = 0; i < samples.length; i++) {
-    t += (profile.timeDeltas?.[i] || 0) / 1000;
+    time += (profile.timeDeltas?.[i] || 0) / 1000;
     const id = samples[i],
       leaf = nodes.get(id);
-    if (!leaf || leaf.fn === "(idle)" || leaf.fn === "(root)") continue;
-    active++;
-    while (windows[index]?.end < t) index++;
-    const hit = windows[index]?.start <= t;
-    if (hit) matched++;
-    const counts = totals.get(id) || { all: 0, blocked: 0 };
-    counts.all++;
-    if (hit) counts.blocked++;
-    totals.set(id, counts);
-  }
-  // Resolve each distinct stack once, even for long CPU-bound loops.
-  for (const [id, counts] of totals) {
-    const leaf = nodes.get(id);
-    let owner = id;
-    for (
-      let depth = 0;
-      depth < 40 &&
-      owner &&
-      ["Node", "未归属"].includes(nodes.get(owner)?.module);
-      depth++
+    if (
+      !leaf ||
+      leaf.functionName === "(root)" ||
+      leaf.functionName === "(idle)"
     )
-      owner = parents.get(owner);
-    const caller = nodes.get(owner);
-    const entry = {
-      ...leaf,
-      caller:
-        caller && owner !== id && caller.module !== "V8" ? caller : undefined,
-    };
-    const key = JSON.stringify(entry);
-    for (const map of counts.blocked ? [all, blocked] : [all]) {
-      const row = map.get(key) || { ...entry, count: 0 };
-      row.count += map === all ? counts.all : counts.blocked;
-      map.set(key, row);
+      continue;
+    active++;
+    const row = totals.get(id) || { all: 0, blocked: 0 };
+    row.all++;
+    totals.set(id, row);
+    while (windows[index]?.end < time) index++;
+    const w = windows[index];
+    if (w && w.start <= time) {
+      matched++;
+      row.blocked++;
+      w.hits.set(id, (w.hits.get(id) || 0) + 1);
     }
   }
-  const top = (map) =>
-    [...map.values()].sort((a, b) => b.count - a.count).slice(0, 12);
+  const frames = new Map();
+  function trace(id) {
+    const chain = [];
+    while (nodes.has(id) && chain.length < 40) {
+      if (!frames.has(id)) frames.set(id, frame(nodes.get(id)));
+      const f = frames.get(id);
+      if (f.fn === "(root)") break;
+      chain.push(f);
+      id = parents.get(id);
+    }
+    return {
+      chain,
+      truncated: nodes.has(id) && nodes.get(id).functionName !== "(root)",
+    };
+  }
+  const groups = [new Map(), new Map()],
+    packages = [new Map(), new Map()];
+  // Attribute leaf samples once. A recursive package only counts once per stack.
+  for (const [id, { all, blocked }] of totals) {
+    const { chain } = trace(id),
+      leaf = chain[0];
+    const caller = chain.find(
+      (f) => !["Node", "V8", "未归属"].includes(f.module),
+    );
+    const entry = { ...leaf, caller: caller === leaf ? undefined : caller };
+    const key = JSON.stringify(entry),
+      modules = new Set(chain.map((f) => f.module));
+    for (const [slot, n] of [all, blocked].entries()) {
+      if (!n) continue;
+      const g = groups[slot],
+        row = g.get(key) || { ...entry, count: 0, chainCount: 0 };
+      row.count += n;
+      if (n > row.chainCount) {
+        row.chainCount = n;
+        row.id = id;
+      }
+      g.set(key, row);
+      for (const module of modules) {
+        const map = packages[slot],
+          p = map.get(module) || { module, count: 0, inclusive: 0 };
+        p.inclusive += n;
+        if (module === leaf.module) p.count += n;
+        map.set(module, p);
+      }
+    }
+  }
+  const top = (g) =>
+    [...g.values()]
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 12)
+      .map(({ id, ...row }) => ({
+        ...row,
+        estimatedMs: round(row.count * unit),
+        ...trace(id),
+      }));
+  const byPackage = (g) =>
+    [...g.values()]
+      .sort((a, b) => b.inclusive - a.inclusive || b.count - a.count)
+      .slice(0, 20);
   return {
     started: wall(started),
     ended: wall(ended),
+    durationMs: round(durationMs),
     samples: samples.length,
     active,
     matched,
-    hotspots: top(all),
-    duringStalls: top(blocked),
-    stalls: windows.map((s) => ({
-      at: wall(s.end),
-      ms: round(s.end - s.start),
-    })),
+    gc: gcStats(gc, started, ended),
+    hotspots: top(groups[0]),
+    duringStalls: top(groups[1]),
+    modules: byPackage(packages[0]),
+    modulesDuringStalls: byPackage(packages[1]),
+    stalls: windows.map((w) => {
+      let count = 0,
+        best = 0,
+        winner;
+      for (const [id, n] of w.hits) {
+        count += n;
+        if (n > best) {
+          best = n;
+          winner = id;
+        }
+      }
+      return {
+        at: wall(w.end),
+        ms: round(w.end - w.start),
+        gc: gcStats(gc, w.start, w.end),
+        samples: count,
+        chainCount: best,
+        ...trace(winner),
+      };
+    }),
   };
 }
 
@@ -116,6 +204,7 @@ export class Monitor {
   stalls = [];
   gc = [];
   report = null;
+  previous = null;
   recording = null;
   error = null;
   constructor() {
@@ -128,7 +217,15 @@ export class Monitor {
     this.max = 0;
     this.observer = new PerformanceObserver((list) => {
       for (const e of list.getEntries())
-        keep(this.gc, { end: e.startTime + e.duration, ms: e.duration }, 4096);
+        keep(
+          this.gc,
+          {
+            end: e.startTime + e.duration,
+            ms: e.duration,
+            kind: gcKinds.get(e.detail.kind) || "other",
+          },
+          4096,
+        );
     });
     this.observer.observe({ entryTypes: ["gc"] });
     this.clock = setInterval(() => this.tick(), 100).unref();
@@ -165,7 +262,7 @@ export class Monitor {
     this.cpu = cpu;
     this.last = end;
   }
-  state() {
+  state(known) {
     const r = this.recording,
       since = now() - 120000;
     return {
@@ -187,7 +284,10 @@ export class Monitor {
           ms: round(s.end - s.start),
           gc: this.gc.some((g) => g.end >= s.start && g.end - g.ms <= s.end),
         })),
-      report: this.report,
+      reportId: this.report?.started ?? null,
+      ...(this.report && known === String(this.report.started)
+        ? {}
+        : { report: this.report, previous: this.previous }),
     };
   }
   async start(seconds) {
@@ -232,8 +332,11 @@ export class Monitor {
     try {
       const end = now();
       const { profile } = await r.session.post("Profiler.stop");
-      if (!this.disposed)
-        this.report = summarize(profile, r.start, end, this.stalls);
+      if (!this.disposed) {
+        const next = summarize(profile, r.start, end, this.stalls, this.gc);
+        this.previous = this.report;
+        this.report = next;
+      }
     } catch {
       this.error = "CPU 采样结束失败";
       throw new Error("stop");
@@ -253,6 +356,7 @@ export class Monitor {
     this.stalls = [];
     this.error = null;
     this.report = null;
+    this.previous = null;
     this.max = 0;
     this.cpu = process.cpuUsage();
     this.tickAt = this.last = now();

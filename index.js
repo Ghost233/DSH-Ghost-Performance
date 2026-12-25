@@ -27,7 +27,8 @@ export function apply(ctx) {
             };
             if (peer?.principal?.kind !== "owner")
               return send(peer?.principal ? 403 : 401, {});
-            if (req.method === "GET") return send(200, monitor.state());
+            if (req.method === "GET")
+              return send(200, monitor.state(req.headers["x-ghost-report"]));
             if (req.method !== "POST") return send(405, {});
             if (
               req.headers["x-ghost-performance"] !== "1" ||

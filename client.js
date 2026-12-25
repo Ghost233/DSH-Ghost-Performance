@@ -55,7 +55,7 @@ window.__ModuleLoader__.load({
         remaining: "剩余约",
         during: "停顿期间",
         handling: "处理中…",
-        nonIdle: "个非空闲样本",
+        nonIdle: "非空闲样本",
       },
       en: {
         cpu: "Process CPU",
@@ -111,7 +111,85 @@ window.__ModuleLoader__.load({
         nonIdle: "active samples",
       },
     };
+    Object.assign(dict.zh, {
+      functions: "函数",
+      packages: "模块",
+      events: "逐次停顿",
+      compare: "对比",
+      self: "自身",
+      total: "含子调用",
+      count: "样本",
+      share: "占比基数",
+      estimate: "估算",
+      scope:
+        "顶部为当前执行函数，往下是上层调用。显示最常采到的一条链，最多 40 层。",
+      pkgTip:
+        "同一模块在一条链上只计一次。不同模块可同时命中，含子调用的占比不能相加。",
+      sampTip:
+        "按非空闲样本计算。毫秒数用采样时长乘以命中数占全部样本的比例估算。",
+      gcTip: "GC 事件次数、窗口内总时长和最长事件。重合不代表因果。",
+      gcEmpty: "没有观察到 GC 事件",
+      major: "主回收",
+      minor: "次回收",
+      incremental: "增量",
+      weak: "弱回调",
+      other: "其他",
+      longest: "最长",
+      none: "没有记录到 ≥ 50 ms 的停顿",
+      chain: "代表调用链",
+      durationLabel: "时长",
+      previousLabel: "前一次",
+      lastLabel: "本次",
+      compareTip:
+        "对照两次采样的实际时长、停顿和 GC。负载及采样时长不同会影响结果。",
+      eventCount: "停顿次数",
+      emptyCompare: "再完成一次采样即可对比。",
+      trunc: "其余上层已截断",
+      maxLag: "最大延迟",
+      lastTwo:
+        "本机内存保留最近两份采样摘要。导出含模块名、函数名和相对文件名，不含会话正文。",
+    });
+    Object.assign(dict.en, {
+      functions: "Functions",
+      packages: "Modules",
+      events: "Stalls",
+      compare: "Compare",
+      self: "Self",
+      total: "Inclusive",
+      count: "Samples",
+      share: "Denominator",
+      estimate: "Est.",
+      scope:
+        "Leaf first, followed by callers. Most frequent observed stack, up to 40 frames.",
+      pkgTip:
+        "Each module counts once per stack. Inclusive shares overlap and cannot be added.",
+      sampTip:
+        "Percentages use active samples. Time estimates use duration × hits / all samples.",
+      gcTip:
+        "GC events, overlap time and longest event. Overlap does not imply causation.",
+      gcEmpty: "No GC observed",
+      major: "Major",
+      minor: "Minor",
+      incremental: "Incremental",
+      weak: "Weak callback",
+      other: "Other",
+      longest: "Longest",
+      none: "No stalls ≥ 50 ms observed",
+      chain: "Most frequent stack",
+      durationLabel: "Duration",
+      previousLabel: "Previous",
+      lastLabel: "Latest",
+      compareTip:
+        "Compare actual durations, stalls and GC. Workload and recording length affect results.",
+      eventCount: "Stalls",
+      emptyCompare: "Complete another recording to compare.",
+      trunc: "More callers omitted",
+      maxLag: "Peak lag",
+      lastTwo:
+        "Two summaries retained in memory. Export includes module, function and file names, without chat content.",
+    });
     const css = `
+      .gp-report details{border-bottom:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}.gp-report summary{cursor:pointer}.gp-report strong{color:var(--blue)}.gp-chain{background:var(--soft);border-radius:10px;padding:12px;margin-top:6px;line-height:1.8}.gp-gc{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}.gp-report table{width:100%;table-layout:fixed;border-collapse:collapse;font:inherit;margin:10px 0}.gp-report :is(td,th){text-align:right;padding:7px 3px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.gp-report :is(td,th):first-child{text-align:left;width:46%}.gp-report summary:focus-visible{outline:2px solid var(--blue)}
       .gp-panel{--ink:var(--dsw-alias-label-primary,#172842);--blue:#2554cb;--soft:#eff4ff;--muted:var(--dsw-alias-label-secondary,#506380);--line:var(--dsw-alias-border-l1,#d6e0ef);--paper:var(--dsw-alias-bg-l1,white);background:var(--paper);color:var(--ink);width:min(740px,94vw);max-height:88dvh;overscroll-behavior:contain;box-sizing:border-box;border:1px solid var(--line);border-radius:18px;padding:0;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
       .gp-panel::backdrop{background:#101d3990}.gp-panel *{box-sizing:border-box}.gp-panel header,.gp-actions,.gp-heading{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.gp-panel header{position:sticky;top:0;background:var(--paper);z-index:1;padding:15px 20px;border-bottom:1px solid var(--line)}
       .gp-panel h2,.gp-panel h3{margin:0;font-size:16px;color:inherit}.gp-panel h2{font-size:18px}.gp-panel .gp-spacer{flex:1}.gp-panel .gp-maincontent{padding:18px 20px;display:grid;gap:16px}.gp-panel section{min-width:0}.gp-panel small,.gp-muted{font-size:13px;color:var(--muted)}
@@ -214,69 +292,262 @@ window.__ModuleLoader__.load({
         ),
       );
     }
-    function Report({ r }) {
-      const [only, setOnly] = React.useState(false);
-      const rows = only ? r.duringStalls : r.hotspots,
-        base = only ? r.matched : r.active;
+    const pct = (n, d) => (d ? ((100 * n) / d).toFixed(1) + "%" : "—");
+    const stamp = (ms) => time(ms) + "." + String(ms % 1000).padStart(3, "0");
+    function GC({ gc }) {
       return h(
-        "section",
-        null,
+        "div",
+        { className: "gp-gc" },
+        Object.keys(gc).length
+          ? Object.entries(gc).map(([k, v]) =>
+              h(
+                "small",
+                { key: k },
+                `${t(k)} ×${v.count} · ${v.totalMs} ms · ${t("longest")} ${v.maxMs} ms`,
+              ),
+            )
+          : h("small", null, t("gcEmpty")),
+      );
+    }
+    function Chain({ row }) {
+      return h(
+        "div",
+        { className: "gp-chain" },
         h(
-          "div",
-          { className: "gp-heading" },
-          h("h3", null, t("previous")),
+          "small",
+          null,
+          t("chain"),
+          " · ",
+          row.chainCount,
+          " / ",
+          row.count ?? row.samples,
+        ),
+        ...row.chain.map((f, i) =>
           h(
-            "small",
-            null,
-            `${time(r.started)} – ${time(r.ended)} · ${r.active} ${t("nonIdle")}`,
+            "div",
+            { key: i },
+            i ? "↳ " : "",
+            h("strong", null, f.module),
+            " · ",
+            f.fn,
+            " ",
+            h("small", null, f.source),
           ),
         ),
+        row.truncated && h("small", null, t("trunc")),
+      );
+    }
+    function Comparison({ r, prev }) {
+      if (!prev) return h("p", null, t("emptyCompare"));
+      const values = [
+        ["durationLabel", (s) => (s.durationMs / 1000).toFixed(1) + " s"],
+        ["nonIdle", (s) => s.active],
+        ["eventCount", (s) => s.stalls.length],
+        [
+          "maxLag",
+          (s) =>
+            s.stalls.length
+              ? Math.max(...s.stalls.map((w) => w.ms)) + " ms"
+              : "—",
+        ],
+        ["during", (s) => pct(s.matched, s.active)],
+        [
+          "GC",
+          (s) =>
+            Object.values(s.gc)
+              .reduce((a, g) => a + g.totalMs, 0)
+              .toFixed(1) + " ms",
+        ],
+      ];
+      return h(
+        React.Fragment,
+        null,
         h(
-          "div",
-          { className: "gp-actions" },
-          button(t("all"), () => setOnly(false), { "aria-pressed": !only }),
-          button(`${t("during")} (${r.matched})`, () => setOnly(true), {
-            "aria-pressed": only,
-          }),
-        ),
-        rows.length
-          ? h(
-              "ol",
+          "table",
+          null,
+          h(
+            "thead",
+            null,
+            h(
+              "tr",
               null,
-              ...rows.map((row, i) =>
+              h("th", null, t("compare")),
+              ...[prev, r].map((s, i) =>
                 h(
-                  "li",
+                  "th",
+                  { key: i },
+                  t(i ? "lastLabel" : "previousLabel"),
+                  h("br"),
+                  stamp(s.started),
+                ),
+              ),
+            ),
+          ),
+          h(
+            "tbody",
+            null,
+            ...values.map(([k, fn]) =>
+              h(
+                "tr",
+                { key: k },
+                h("td", null, k === "GC" ? k : t(k)),
+                h("td", null, fn(prev)),
+                h("td", null, fn(r)),
+              ),
+            ),
+          ),
+        ),
+        h("small", null, t("compareTip")),
+      );
+    }
+    function Report({ r, prev }) {
+      const [only, setOnly] = React.useState(false),
+        [tab, select] = React.useState("functions");
+      const base = only ? r.matched : r.active,
+        rows = only ? r.duringStalls : r.hotspots,
+        pkgs = only ? r.modulesDuringStalls : r.modules;
+      const showScope = tab === "functions" || tab === "packages";
+      let content;
+      if (tab === "compare") content = h(Comparison, { r, prev });
+      else if (tab === "events")
+        content = r.stalls.length
+          ? h(
+              "div",
+              null,
+              ...r.stalls.map((s, i) =>
+                h(
+                  "details",
                   { key: i },
                   h(
-                    "div",
+                    "summary",
                     null,
-                    h("strong", null, row.module),
+                    stamp(s.at),
                     " · ",
-                    row.fn,
+                    h("strong", null, s.ms, " ms"),
+                    " · ",
+                    s.samples,
                     " ",
-                    row.source,
-                    row.caller &&
-                      h(
-                        "div",
-                        { className: "gp-muted" },
-                        t("caller"),
-                        row.caller.module,
-                        " / ",
-                        row.caller.fn,
-                        " ",
-                        row.caller.source,
-                      ),
+                    t("count"),
+                    s.chain[0] && " · " + s.chain[0].fn,
                   ),
-                  h("b", null, ((100 * row.count) / base).toFixed(1), "%"),
+                  h(GC, { gc: s.gc }),
+                  s.samples
+                    ? h(Chain, { row: s })
+                    : h("small", null, t("noHit")),
                 ),
               ),
             )
-          : h("p", { className: "gp-muted" }, only ? t("noHit") : t("idle")),
-        h("small", null, t("hint")),
+          : h("p", null, t("none"));
+      else if (!base) content = h("p", null, only ? t("noHit") : t("idle"));
+      else if (tab === "packages")
+        content = h(
+          React.Fragment,
+          null,
+          h(
+            "table",
+            null,
+            h(
+              "thead",
+              null,
+              h(
+                "tr",
+                null,
+                ...["packages", "self", "total"].map((k) =>
+                  h("th", { key: k }, t(k)),
+                ),
+              ),
+            ),
+            h(
+              "tbody",
+              null,
+              ...pkgs.map((p) =>
+                h(
+                  "tr",
+                  { key: p.module },
+                  h("td", null, p.module),
+                  h("td", null, pct(p.count, base)),
+                  h("td", null, pct(p.inclusive, base)),
+                ),
+              ),
+            ),
+          ),
+          h("small", null, t("pkgTip")),
+        );
+      else
+        content = h(
+          React.Fragment,
+          null,
+          ...rows.map((row, i) =>
+            h(
+              "details",
+              { key: (only ? "s" : "a") + i },
+              h(
+                "summary",
+                null,
+                h("b", null, pct(row.count, base)),
+                " · ",
+                h("strong", null, row.module),
+                " · ",
+                row.fn,
+                " ",
+                row.source,
+                h(
+                  "div",
+                  { className: "gp-muted" },
+                  row.caller
+                    ? `${t("caller")}${row.caller.module} / ${row.caller.fn} · `
+                    : "",
+                  `${row.count} / ${base} · ${t("estimate")} ${row.estimatedMs} ms`,
+                ),
+              ),
+              h(Chain, { row }),
+            ),
+          ),
+          h("small", null, t("scope"), " ", t("sampTip")),
+        );
+      return h(
+        "section",
+        { className: "gp-report" },
+        h(
+          "h3",
+          null,
+          t("previous"),
+          " · ",
+          time(r.started),
+          " – ",
+          time(r.ended),
+        ),
+        h(
+          "div",
+          { className: "gp-muted" },
+          `${(r.durationMs / 1000).toFixed(1)} s · ${r.samples} ${t("count")} · ${r.active} ${t("nonIdle")} · ${t("eventCount")} ${r.stalls.length}`,
+        ),
+        h(GC, { gc: r.gc }),
+        h("small", null, t("gcTip")),
+        h(
+          "div",
+          { className: "gp-actions" },
+          ...["functions", "packages", "events", "compare"].map((k) =>
+            button(t(k), () => select(k), {
+              key: k,
+              "aria-pressed": tab === k,
+            }),
+          ),
+        ),
+        showScope &&
+          h(
+            "div",
+            { className: "gp-actions" },
+            button(t("all"), () => setOnly(false), { "aria-pressed": !only }),
+            button(t("during"), () => setOnly(true), { "aria-pressed": only }),
+            h("small", null, `${t("share")} ${base}`),
+          ),
+        content,
       );
     }
     function Panel({ close }) {
-      const ref = React.useRef(null),
+      const known = React.useRef(null),
+        ref = React.useRef(null),
         current = React.useRef(null);
       const [data, set] = React.useState(null),
         [busy, setBusy] = React.useState(false),
@@ -294,6 +565,9 @@ window.__ModuleLoader__.load({
         try {
           const resp = await fetch("/api/ghost-performance", {
             cache: "no-store",
+            headers: known.current
+              ? { "X-Ghost-Report": String(known.current) }
+              : {},
             credentials: "same-origin",
             signal: c.signal,
             ...(action
@@ -314,7 +588,12 @@ window.__ModuleLoader__.load({
                 (resp.status === 403 ? t("owner") : t("offline")),
             );
           if (current.current === c) {
-            set(result);
+            known.current = result.reportId;
+            set((old) =>
+              result.report === undefined && old?.reportId === result.reportId
+                ? { ...result, report: old.report, previous: old.previous }
+                : result,
+            );
             fail("");
           }
         } catch (e) {
@@ -438,11 +717,16 @@ window.__ModuleLoader__.load({
                   }),
                 data.error && h("p", { role: "alert" }, data.error),
               ),
-              data.report && h(Report, { r: data.report }),
+              data.report &&
+                h(Report, {
+                  key: data.reportId,
+                  r: data.report,
+                  prev: data.previous,
+                }),
               h(
                 "section",
                 null,
-                h("small", null, t("privacy")),
+                h("small", null, t("lastTwo")),
                 h(
                   "div",
                   { className: "gp-actions" },

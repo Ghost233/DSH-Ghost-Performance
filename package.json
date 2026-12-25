@@ -1,6 +1,6 @@
 {
   "name": "dsh-ghost-performance",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Ghost Performance · Host 延迟、内存、GC 与限时 CPU 诊断",
   "type": "module",

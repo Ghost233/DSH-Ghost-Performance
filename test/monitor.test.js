@@ -159,3 +159,120 @@ test("owner-only API, payload limits, command and disposal", async () => {
   assert.equal(route, null);
   assert.equal(cmd, null);
 });
+
+test("per-stall attribution, recursive packages, GC and independent denominators", () => {
+  const nodes = [
+    {
+      id: 1,
+      children: [2],
+      callFrame: {
+        functionName: "fromPanel",
+        url: "file:///private/node_modules/dsh-panel/app.js",
+        lineNumber: 11,
+      },
+    },
+    {
+      id: 2,
+      children: [3],
+      callFrame: {
+        functionName: "inspect",
+        url: "file:///private/node_modules/dsh-shell/lib.js",
+        lineNumber: 1,
+      },
+    },
+    {
+      id: 3,
+      children: [4],
+      callFrame: {
+        functionName: "inspect",
+        url: "file:///private/node_modules/dsh-shell/lib.js",
+        lineNumber: 1,
+      },
+    },
+    { id: 4, callFrame: { functionName: "spawn", url: "node:child_process" } },
+    { id: 5, callFrame: { functionName: "(idle)" } },
+  ];
+  const p = {
+    nodes,
+    startTime: 0,
+    endTime: 50000,
+    samples: [4, 4, 2, 1, 5],
+    timeDeltas: [10000, 10000, 10000, 10000, 10000],
+  };
+  const r = summarize(
+    p,
+    0,
+    50,
+    [
+      { start: 9, end: 22 },
+      { start: 35, end: 42 },
+      { start: 43, end: 49 },
+    ],
+    [
+      { kind: "major", end: 21, ms: 6 },
+      { kind: "minor", end: 35, ms: 1 },
+      { kind: "major", end: 90, ms: 4 },
+    ],
+  );
+  assert.equal(r.active, 4);
+  assert.equal(r.matched, 3);
+  assert.equal(r.durationMs, 50);
+  assert.equal(r.gc.major.maxMs, 6);
+  assert.equal(r.gc.major.count, 1);
+  assert.deepEqual(
+    r.stalls.map((s) => s.samples),
+    [2, 1, 0],
+  );
+  assert.equal(r.stalls[0].gc.major.count, 1);
+  assert.equal(r.stalls[0].chain.at(-1).fn, "fromPanel");
+  assert.equal(r.stalls[1].chain[0].fn, "fromPanel");
+  assert.equal(r.modules.find((x) => x.module === "dsh-shell").inclusive, 3);
+  assert.equal(r.modules.find((x) => x.module === "dsh-shell").count, 1);
+  assert.equal(
+    r.modulesDuringStalls.find((x) => x.module === "dsh-shell").inclusive,
+    2,
+  );
+  assert.equal(r.hotspots[0].chain.length, 4);
+  assert.equal(r.hotspots[0].estimatedMs, 20);
+  assert.doesNotMatch(JSON.stringify(r), /private|file:/);
+});
+
+test("refresh reuses reports, reset invalidates both and dispose clears them", async (t) => {
+  const m = new Monitor();
+  t.after(() => m.dispose());
+  for (let i = 0; i < 2; i++) {
+    await m.start(10);
+    await wait(35);
+    await m.stop();
+  }
+  const latest = m.state();
+  assert.ok(latest.previous.started < latest.report.started);
+  assert.equal(latest.reportId, latest.report.started);
+  assert.equal("report" in m.state(String(latest.reportId)), false);
+  assert.equal("previous" in m.state(String(latest.reportId)), false);
+  assert.equal(m.state("stale").previous.started, latest.previous.started);
+  m.reset();
+  assert.equal(m.state().reportId, null);
+  assert.equal(m.state().previous, null);
+  assert.equal(m.state().report, null);
+});
+test("deep stacks stay bounded, paths and URL parameters are never exported", () => {
+  const nodes = Array.from({ length: 65 }, (_, i) => ({
+    id: i + 1,
+    children: [i + 2],
+    callFrame: {
+      functionName: "fn" + i,
+      url: "file:///Users/private/node_modules/@scope/example/entry.mjs?token=secret",
+    },
+  }));
+  const r = summarize(
+    { nodes, startTime: 0, endTime: 5000, samples: [65], timeDeltas: [2500] },
+    0,
+    5,
+    [],
+  );
+  assert.equal(r.hotspots[0].chain.length, 40);
+  assert.equal(r.hotspots[0].truncated, true);
+  assert.equal(r.modules[0].inclusive, 1);
+  assert.doesNotMatch(JSON.stringify(r), /private|token|secret|Users/);
+});
