@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ghost Performance",
+    "description": "Track Host stalls, CPU, memory and GC, with on-demand CPU profiling."
+  }
+}

@@ -1,0 +1,4 @@
+- insert:
+    - id: ghost-performance
+      name: dsh-ghost-performance
+      config: {}

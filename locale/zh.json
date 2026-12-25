@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ghost Performance",
+    "description": "监测 Host 事件循环、CPU、内存和垃圾回收，按需采样热点函数。"
+  }
+}
