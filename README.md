@@ -7,7 +7,7 @@
 通过 [GitHub Releases](https://github.com/Ghost233/DSH-Ghost-Performance/releases) 分发，不发布到 npm。在 Station 插件管理中使用以下固定版本地址。
 
 ```text
-https://github.com/Ghost233/DSH-Ghost-Performance/releases/download/v1.0.4/dsh-ghost-performance-1.0.4.tgz
+https://github.com/Ghost233/DSH-Ghost-Performance/releases/download/v1.0.5/dsh-ghost-performance-1.0.5.tgz
 ```
 
 GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀填 `v`。也可以下载版本包后离线安装。
@@ -19,6 +19,17 @@ GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀�
 3. 在复现卡顿之前选择 10、30 或 60 秒，点击「开始采样」。正常操作会话，等待自动结束，也可以提前停止。关闭面板不会取消已启动的采样。
 4. 对比「全部热点」和「停顿期间」。优先检查重复出现的函数、所属包及调用方，结合发生时间复核。点击「导出 JSON」保存当前指标及最近两次完成的采样摘要。
 5. 「暂停监测」关闭指标定时器和 GC 观察器，采样时请先结束采样。「清空记录」移除内存中的指标和报告。Host 重启后重新开始监测。
+
+## 1.0.5 · 长期驻留诊断
+
+- 长期分析只读、被动收集，不调整 V8 参数、缓存或任何优化开关。复用现有约每秒一次的内存采样，不增加每秒系统调用；原本的 1 秒 `history`（120 点、约 2 分钟）、停顿、CPU 与按需采样保持不变。
+- `retention.trend` 是独立的有界长期分区趋势：每 2 分钟一个桶，最多 240 个桶，覆盖约 8 小时（覆盖通常 6 小时运行后的卡顿复现窗口）。桶满后丢弃最早桶；`reset`、停用或卸载时清理，`disable` 暂停收集并保留已有数据。每个桶记录首个和最后一个采样时刻 `from`/`at`、`samples`、`gcCount`、`gcMs`（桶内观察到的 GC 次数与时长之和），以及 `first`、`last`、`peak` 三组读数。`peak` 是桶内各字段各自的最大值，不是某一时刻的快照。字段均以 MiB 表示：`rssMiB`、`heapMiB`、`spacesMiB.{young,old,large,other}`、`externalMiB`、`arrayBuffersMiB`。
+- `retention.gcBaselines` 只保存自然主回收（major GC）后的近似基线，最多 64 条；没有观察到自然主回收时为空，不会强制 GC。在 GC 观察回调中读取 `process.memoryUsage()`、V8 分区和 `getHeapStatistics()`，记录 `gcCount`/`gcMs`、`rssMiB`、`heapMiB`、`spacesMiB`、`externalMiB`、`arrayBuffersMiB`、`mallocedMiB`、`peakMallocedMiB`、`contexts`、`detachedContexts`、`globalHandlesMiB`。该读数发生在回调中，晚于主回收结束，可能包含此后的新分配，因此是近似基线；它不同于限时诊断 `collections` 里 GCProfiler 在回收前后同步读取的精确值，也不是堆快照（`baselineApproximate: true`、`baselineSource: "gc-observer-callback"`）。
+- `retention.clues` 按可安全观测的分区或内存类别给出持有线索：`old`（老生代）、`large`（大对象空间）、`other`（代码、元数据等其他分区）、`external`（外部内存，包含 ArrayBuffers）、`arrayBuffers`、`malloced`（原生 malloc）、`contexts`（原生上下文数）、`detachedContexts`（已分离上下文数）、`rss`。堆类别优先比较最早与最新主回收后基线（`basis: "gcBaseline"`），不足两次时回退到趋势首末读数（`basis: "trend"`）；原生 malloc 与上下文只在基线中读取；`rss` 优先用趋势。每条线索给出 `from`、`to`、`delta`、`spanMs`、`estimatedPerMinute`（跨度不足 1 分钟不估算）、`status`（`rising`/`falling`/`stable`/`insufficient`）与 `estimated: true`。新生代只反映分配与次回收节奏，不作为驻留线索；`externalMiB` 已包含 `arrayBuffersMiB`，不要相加。缓存或缓冲区等外部分配只能从 `externalMiB`、`arrayBuffersMiB`、`mallocedMiB` 等类别总量间接观察，不能定位具体缓存、键或对象。线索是类别级估算，不能证明泄漏、定位持有者、识别具体缓存名称或读取对象内容。
+- `retention.estimates.rssResidualMiB` 是差值估算：最新趋势末读数 `RSS − JS 堆已用 − 外部内存`，包含已提交未用的堆页、代码、栈、分配器碎片与原生内存；不是泄漏量，也不可与分区值相加。
+- `retention.disclosure` 明确区分读数与估算：`rawReadingsMeasured: true`（原始读数为实测）、`estimatesDerived: true`（变化量、增速、线索与差值为推导估算）、`realReferencesObserved: false`（不读取对象引用，真实引用链不可见）、`heapSnapshot: false`、`forcedGc: false`、`objectContentsRead: false`、`baselineApproximate: true`。
+- 不自动抓取堆快照、不触发强制 GC、不读取对象内容或缓存内容，导出只增加数值、时间戳和类别代码。面板「长期驻留分析」显示趋势跨度、最近桶的逐项峰值、最近主回收后近似基线、类别线索表和估算/实测说明；Host 版本低于 1.0.5 时该区块不显示。
+- English: 1.0.5 adds passive long-term retention diagnostics. `retention.trend` keeps up to 240 two-minute buckets (~8 h), each with first/last readings and per-field peaks; `retention.gcBaselines` keeps up to 64 approximate readings taken in the GC observer callback after natural major GC (never forced, and not GCProfiler's exact before/after timing). `retention.clues` compares safely observable space/memory categories and labels rates/deltas as estimates; object references are never observed (`realReferencesObserved: false`), no heap snapshots or object contents are read, and existing sampling is unchanged (values other than GC counts/times are MiB).
 
 ## 1.0.4 · GC 与对象分配诊断
 
@@ -57,6 +68,7 @@ GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀�
 ## 数据与权限
 
 Host API 只接受已认证的所有者。只读命令遵循宿主命令权限。面板可见时每两秒读取一次数据，关闭后停止刷新。无外部请求、无模型调用、无会话历史读取、无后台报告写盘。
+长期驻留分析只保留最近 8 小时的 240 个趋势桶与最近 64 条主回收后基线，均为固定上限；原始数值只在进程内存中，清空记录后释放。
 原始 CPU Profile 在本机内存中临时处理，不导出原始栈、请求内容、绝对路径或脚本 URL。导出报告仍包含时间、包名和函数名等运行信息，分享前请检查。卸载或停用时移除路由、定时器、分析会话和命令。
 
 ## 本地验证

@@ -1,7 +1,20 @@
 import { constants, performance, PerformanceObserver } from "node:perf_hooks";
 import { Session, url } from "node:inspector/promises";
 import { GCProfiler } from "node:v8";
-import { allocationSummary, collectionSummary, memory, overlap, percentiles, runtime } from "./diagnostics.js";
+import {
+  addRetentionBaseline,
+  allocationSummary,
+  clearRetention,
+  collectionSummary,
+  createRetention,
+  memory,
+  observeRetention,
+  overlap,
+  percentiles,
+  retentionBaseline,
+  retentionView,
+  runtime,
+} from "./diagnostics.js";
 
 const round = (n) => Math.round(n * 10) / 10;
 const mb = (n) => round(n / 1048576);
@@ -224,6 +237,7 @@ export class Monitor {
   report = null;
   previous = null;
   recording = null;
+  retention = createRetention();
   error = null;
   constructor() {
     this.enable();
@@ -234,16 +248,32 @@ export class Monitor {
     this.cpu = process.cpuUsage();
     this.max = 0;
     this.observer = new PerformanceObserver((list) => {
-      for (const e of list.getEntries())
+      let majors = 0,
+        majorMs = 0;
+      for (const e of list.getEntries()) {
+        const kind = gcKinds.get(e.detail.kind) || "other";
         keep(
           this.gc,
-          {
-            end: e.startTime + e.duration,
-            ms: e.duration,
-            kind: gcKinds.get(e.detail.kind) || "other",
-          },
+          { end: e.startTime + e.duration, ms: e.duration, kind },
           4096,
         );
+        if (kind === "major") {
+          majors++;
+          majorMs += e.duration;
+        }
+      }
+      if (!majors || this.disposed || !this.clock) return;
+      try {
+        // Approximate post-major-GC baseline: this observer callback runs after
+        // the collection ended and may include allocations made since. It is
+        // not GCProfiler's exact before/after readings, and GC is never forced.
+        addRetentionBaseline(
+          this.retention,
+          retentionBaseline(process.memoryUsage(), wall(now()), majorMs, majors),
+        );
+      } catch {
+        // A baseline read must never break GC observation or the monitor clock.
+      }
     });
     this.observer.observe({ entryTypes: ["gc"] });
     this.clock = setInterval(() => this.tick(), 100).unref();
@@ -270,23 +300,21 @@ export class Monitor {
       mem = process.memoryUsage();
     this.gc = this.gc.filter((e) => e.end >= end - 120000);
     const gc = this.gc.filter((e) => e.end > this.last && e.end <= end);
-    keep(
-      this.history,
-      {
-        at: wall(end),
-        cpu: round(
-          (cpu.user + cpu.system - this.cpu.user - this.cpu.system) /
-            (10 * elapsed),
-        ),
-        rss: mb(mem.rss),
-        heap: mb(mem.heapUsed),
-        ...memory(mem),
-        delay: round(this.max),
-        gc: gc.length,
-        gcMs: round(gc.reduce((sum, e) => sum + e.ms, 0)),
-      },
-      120,
-    );
+    const sample = {
+      at: wall(end),
+      cpu: round(
+        (cpu.user + cpu.system - this.cpu.user - this.cpu.system) /
+          (10 * elapsed),
+      ),
+      rss: mb(mem.rss),
+      heap: mb(mem.heapUsed),
+      ...memory(mem),
+      delay: round(this.max),
+      gc: gc.length,
+      gcMs: round(gc.reduce((sum, e) => sum + e.ms, 0)),
+    };
+    keep(this.history, sample, 120);
+    observeRetention(this.retention, sample);
     this.max = 0;
     this.cpu = cpu;
     this.last = end;
@@ -296,11 +324,12 @@ export class Monitor {
       since = now() - 120000;
     return {
       version: 1,
-      hostVersion: "1.0.4",
+      hostVersion: "1.0.5",
       runtime,
       gcWindow: gcStats(this.gc, since, since + 120000),
       collections: this.collections ?? null,
       allocation: this.allocation ?? null,
+      retention: retentionView(this.retention),
       enabled: !!this.clock,
       error: this.error,
       history: this.history.filter((p) => p.at >= wall(since)),
@@ -447,6 +476,7 @@ export class Monitor {
     this.report = null;
     this.previous = null;
     this.allocation = this.collections = null;
+    clearRetention(this.retention);
     this.max = 0;
     this.cpu = process.cpuUsage();
     this.tickAt = this.last = now();

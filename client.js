@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require("react"),
       h = React.createElement;
-    const clientVersion = "1.0.4";
+    const clientVersion = "1.0.5";
     let t;
     const dict = {
       zh: {
@@ -45,7 +45,7 @@ window.__ModuleLoader__.load({
         enable: "恢复监测",
         progress: "采样进度",
         privacy:
-          "仅保留本进程的最近指标与上次采样摘要。导出含时间、模块名和函数名，不含会话正文。",
+          "仅保留本进程的最近指标与上次采样摘要。导出含时间、模块名和函数名，不含会话正文；驻留分析仅导出数值、时间与类别代码。",
         export: "导出 JSON",
         reset: "清空记录",
         refresh: "每 2 秒刷新",
@@ -98,7 +98,7 @@ window.__ModuleLoader__.load({
         enable: "Resume",
         progress: "Profile progress",
         privacy:
-          "Only recent metrics and the last summary are retained in memory. Exports include times, modules and functions, without chat content.",
+          "Only recent metrics and the last summary are retained in memory. Exports include times, modules and functions, without chat content; retention analysis exports only numbers, timestamps and category codes.",
         export: "Export JSON",
         reset: "Clear data",
         refresh: "Refresh every 2 s",
@@ -160,7 +160,7 @@ window.__ModuleLoader__.load({
       legacy:
         "旧版 Host 仅提供基础热点。导出包含最近一次采样摘要。",
       lastTwo:
-        "保留两份 CPU 摘要及最近一次 GC 和分配采样。导出含模块名、函数名和相对文件名，不含会话正文。",
+        "保留两份 CPU 摘要、最近一次 GC 和分配采样，以及有界的长期驻留趋势与基线。导出含模块名、函数名和相对文件名，不含会话正文。",
     });
     Object.assign(dict.en, {
       profTiming: "Profiler timing",
@@ -211,7 +211,7 @@ window.__ModuleLoader__.load({
       legacy:
         "Older Host reports include basic hotspots only. Export JSON before restarting the DSH service to enable detailed analysis.",
       lastTwo:
-        "Keeps two CPU reports and the latest GC and allocation profiles. Exports include module, function and file names, without chat content.",
+        "Keeps two CPU reports, the latest GC and allocation profiles, and bounded long-term retention trends and baselines. Exports include module, function and file names, without chat content.",
     });
     Object.assign(dict.zh, {
       memory: "V8 内存分区",
@@ -276,6 +276,112 @@ window.__ModuleLoader__.load({
       location: "Module / function",
       auto: "No explicit numeric flags detected",
       sampleNote: "Percentiles use event durations. Small samples are indicative only.",
+    });
+    Object.assign(dict.zh, {
+      retention: "长期驻留分析",
+      retentionHelp:
+        "复用每秒采样记录长期分区趋势，仅在自然主回收后读取近似基线。不强制 GC、不抓堆快照、不读取对象内容或缓存数据。",
+      trendMeta:
+        "分区趋势 · {buckets} 个 {minutes} 分钟桶 · 已跨 {span} · 最多 {max} 桶（约 {hours}）",
+      trendEmpty: "等待更多样本；至少两个不同时刻的读数才能判断变化。",
+      collecting: "收集中",
+      minUnit: " 分",
+      secUnit: " 秒",
+      hourUnit: " 小时",
+      baselineCount: "主回收后基线 {count} / {max} 次",
+      gcBaseline: "主回收后近似基线",
+      baselineMeta: "回调前观察到 {count} 次主回收，共 {ms} ms",
+      baselineHint:
+        "在 GC 观察回调中读取的近似基线：读数晚于主回收结束，可能包含此后的新分配；不是 GCProfiler 在回收前后同步读取的精确时刻（限时诊断的 GC 前后堆变化除外）。不强制触发 GC。",
+      noBaseline:
+        "尚未观察到主回收后的基线。不会强制触发 GC；请等待自然主回收，或先参考分区趋势。",
+      arrayBuffers: "ArrayBuffer 内存",
+      malloced: "原生 malloc 内存",
+      contexts: "原生上下文数",
+      detachedContexts: "已分离上下文数",
+      peakHint:
+        "最近 {minutes} 分钟桶峰值（逐项最大值，不是同一时刻快照）：老生代 {old} MiB · 大对象 {large} MiB · 外部内存 {external} MiB · RSS {rss} MiB",
+      retentionClues: "类别持有线索（估算）",
+      clueCaption:
+        "比较可安全观测的分区/内存类别的首末读数；主回收类别优先用近似基线。缓存或缓冲区等外部分配只能从外部内存等类别间接观察，不能定位具体缓存。上升只是排查线索，不能证明泄漏或定位持有者。",
+      category: "类别",
+      basis: "依据",
+      from: "起点",
+      to: "终点",
+      change: "变化",
+      rateEst: "估算增速",
+      signal: "线索",
+      basisGC: "主回收后基线",
+      basisTrend: "趋势首末读数",
+      basisNone: "数据不足",
+      clueRising: "上升线索",
+      clueFalling: "下降",
+      clueStable: "平稳",
+      clueInsufficient: "数据不足",
+      perMinMiB: " MiB/分钟",
+      perMinCount: " 个/分钟",
+      distinguish:
+        "实测：趋势桶的首末读数与逐项峰值、主回收回调后的数值基线。估算：变化量、增速、线索分类与差值；本分析不读取对象引用，真实引用链始终不可见。",
+      rssResidual: "常驻内存差值估算：{value} MiB（RSS − JS 堆已用 − 外部内存）",
+      rssResidualHint:
+        "差值估算包含已提交未用的堆页、代码、栈、分配器碎片与原生内存，不是泄漏量，也不能与分区值相加。",
+      clueNoneHint:
+        "原生 malloc、上下文与已分离上下文只在主回收后读取，至少需要两次主回收基线才能比较；跨度不足一分钟不外推每分钟增速。",
+      privacyRetention:
+        "不抓堆快照、不强制 GC、不读取缓存或对象内容；导出仅含数值、时间与类别代码。",
+    });
+    Object.assign(dict.en, {
+      retention: "Long-term retention",
+      retentionHelp:
+        "Reuses per-second samples for long-term space trends and reads approximate baselines only after natural major GC. No forced GC, heap snapshots, object contents or cache data.",
+      trendMeta:
+        "Space trend · {buckets} buckets of {minutes} min · spanning {span} · up to {max} buckets (~{hours})",
+      trendEmpty: "Waiting for more samples; readings at two different times are needed to show change.",
+      collecting: "collecting",
+      minUnit: " min",
+      secUnit: " s",
+      hourUnit: " h",
+      baselineCount: "Post-major-GC baselines {count} / {max}",
+      gcBaseline: "Approximate post-major-GC baseline",
+      baselineMeta: "{count} major GC observed before the callback, {ms} ms total",
+      baselineHint:
+        "Approximate baseline read in the GC observer callback: later than the end of the major collection and possibly including later allocations. It is not GCProfiler's exact before/after readings used by the timed GC heap-change mode. GC is never forced.",
+      noBaseline:
+        "No post-major-GC baseline observed yet. GC is never forced; wait for a natural major collection or use the space trend.",
+      arrayBuffers: "ArrayBuffer memory",
+      malloced: "Native malloc memory",
+      contexts: "Native contexts",
+      detachedContexts: "Detached contexts",
+      peakHint:
+        "Latest {minutes} min bucket peaks (per-field maxima, not one snapshot): old {old} MiB · large {large} MiB · external {external} MiB · RSS {rss} MiB",
+      retentionClues: "Category retention clues (estimated)",
+      clueCaption:
+        "Compares first and last readings of safely observable space/memory categories; post-major-GC categories prefer the approximate baseline. Off-heap caches or buffers can only be inferred from categories such as external memory, not attributed to a specific cache. Rising is only a lead and does not prove a leak or locate the holder.",
+      category: "Category",
+      basis: "Basis",
+      from: "Start",
+      to: "End",
+      change: "Change",
+      rateEst: "Est. rate",
+      signal: "Signal",
+      basisGC: "Post-major-GC baseline",
+      basisTrend: "Trend first/last",
+      basisNone: "Not enough data",
+      clueRising: "Rising lead",
+      clueFalling: "Falling",
+      clueStable: "Stable",
+      clueInsufficient: "Insufficient",
+      perMinMiB: " MiB/min",
+      perMinCount: " /min",
+      distinguish:
+        "Measured: first/last readings and per-field peaks in trend buckets, and numeric baselines after major-GC callbacks. Estimated: deltas, rates, clue categories and residuals. Object references are never read; real reference chains always remain unobserved.",
+      rssResidual: "Estimated RSS residual: {value} MiB (RSS − JS heap used − external memory)",
+      rssResidualHint:
+        "The residual estimate includes committed but unused heap pages, code, stacks, allocator fragmentation and native memory. It is not leaked memory and is not additive with space values.",
+      clueNoneHint:
+        "Native malloc, contexts and detached contexts are read only after major GC; at least two baselines are needed to compare. Rates are not extrapolated over spans shorter than one minute.",
+      privacyRetention:
+        "No heap snapshots, forced GC, cache contents or object contents; exports contain only numbers, timestamps and category codes.",
     });
     const css = `
       .gp-memory{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.gp-memory summary{cursor:pointer;font-weight:600;padding:8px 0}.gp-scroll{overflow-x:auto}.gp-memory table{width:100%;border-collapse:collapse;font-size:13px}.gp-memory caption{text-align:left;color:var(--muted);padding-top:6px}.gp-memory :is(th,td){padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}.gp-memory th:first-child{text-align:left;white-space:normal;min-width:5em}.gp-memory th[scope=row]{font-weight:500}.gp-spaces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px;margin:8px 0}.gp-spaces>div{background:var(--soft);border-radius:9px;padding:10px}.gp-spaces meter{display:block;width:100%}.gp-panel .gp-maincontent{grid-template-columns:minmax(0,1fr)}
@@ -714,6 +820,98 @@ window.__ModuleLoader__.load({
             ...cells.map((x, j) => j ? h("td", { key: j }, x) : h("th", { key: j, scope: "row" }, x)))))));
     }
 
+    const fmtNum = (n, digits = 2) =>
+      typeof n === "number" && Number.isFinite(n) ? n.toFixed(digits) : "—";
+    const signedNum = (n, digits = 2) =>
+      typeof n === "number" && Number.isFinite(n)
+        ? (n > 0 ? "+" : "") + n.toFixed(digits)
+        : "—";
+    const fill = (key, vars) =>
+      t(key).replace(/\{(\w+)\}/g, (_, name) =>
+        vars[name] === undefined ? "—" : String(vars[name]),
+      );
+    const spanText = (ms) => {
+      const total = Math.max(0, Math.round(ms / 1000));
+      const m = Math.floor(total / 60), s = total % 60;
+      return m ? `${m}${t("minUnit")} ${s}${t("secUnit")}` : `${s}${t("secUnit")}`;
+    };
+    const clueNames = {
+      old: "old", large: "large", other: "otherSpace", external: "external",
+      arrayBuffers: "arrayBuffers", malloced: "malloced", contexts: "contexts",
+      detachedContexts: "detachedContexts", rss: "rss",
+    };
+    const clueStatuses = {
+      rising: "clueRising", falling: "clueFalling", stable: "clueStable", insufficient: "clueInsufficient",
+    };
+    const clueBases = { gcBaseline: "basisGC", trend: "basisTrend", none: "basisNone" };
+
+    function Retention({ data }) {
+      const r = data.retention;
+      if (!r) return null;
+      const trend = r.trend ?? [], bases = r.gcBaselines ?? [], clues = r.clues ?? [];
+      const limits = r.limits ?? {};
+      const latest = bases.at(-1) ?? null, newest = trend.at(-1) ?? null;
+      const observed = newest && trend[0] ? newest.at - trend[0].from : 0;
+      const bucketMin = Math.round((limits.bucketMs ?? 0) / 60000);
+      const hours = (limits.windowMs ?? 0) / 3600000;
+      const hoursText = (Number.isInteger(hours) ? hours : hours.toFixed(1)) + t("hourUnit");
+      const value = (c, v) =>
+        v == null ? "—" : c.unit === "count" ? String(v) : fmtNum(v) + " MiB";
+      const delta = (c) =>
+        c.delta == null ? "—"
+          : c.unit === "count" ? (c.delta > 0 ? "+" : "") + c.delta
+            : signedNum(c.delta) + " MiB";
+      const rate = (c) =>
+        c.estimatedPerMinute == null ? "—"
+          : signedNum(c.estimatedPerMinute) + t(c.unit === "count" ? "perMinCount" : "perMinMiB");
+      return h("section", { className: "gp-memory gp-retention" },
+        h("h3", null, t("retention")),
+        h("small", null, t("retentionHelp")),
+        h("div", null,
+          fill("trendMeta", {
+            buckets: trend.length, minutes: bucketMin,
+            span: observed > 0 ? spanText(observed) : t("collecting"),
+            max: limits.buckets ?? trend.length, hours: hoursText,
+          }), " · ",
+          fill("baselineCount", { count: bases.length, max: limits.baselines ?? bases.length })),
+        !trend.length && h("p", null, t("trendEmpty")),
+        newest && h("small", { style: { display: "block" } }, fill("peakHint", {
+          minutes: bucketMin,
+          old: fmtNum(newest.peak.spacesMiB.old), large: fmtNum(newest.peak.spacesMiB.large),
+          external: fmtNum(newest.peak.externalMiB), rss: fmtNum(newest.peak.rssMiB),
+        })),
+        latest
+          ? h("div", { className: "gp-chain" },
+              h("b", null, t("gcBaseline")), " · ", stamp(latest.at), " · ",
+              fill("baselineMeta", { count: latest.gcCount, ms: fmtNum(latest.gcMs, 3) }),
+              h("div", null, `${t("rss")} ${fmtNum(latest.rssMiB)} MiB · ${t("heap")} ${fmtNum(latest.heapMiB)} MiB · ${t("old")} ${fmtNum(latest.spacesMiB.old)} MiB · ${t("large")} ${fmtNum(latest.spacesMiB.large)} MiB · ${t("otherSpace")} ${fmtNum(latest.spacesMiB.other)} MiB`),
+              h("div", null, `${t("external")} ${fmtNum(latest.externalMiB)} MiB · ${t("arrayBuffers")} ${fmtNum(latest.arrayBuffersMiB)} MiB · ${t("malloced")} ${fmtNum(latest.mallocedMiB)} MiB`),
+              h("div", null, `${t("contexts")} ${latest.contexts} · ${t("detachedContexts")} ${latest.detachedContexts}`),
+              h("small", null, t("baselineHint")))
+          : h("p", null, t("noBaseline")),
+        clues.length > 0 && h("div", null,
+          h("b", null, t("retentionClues")),
+          table(t("clueCaption"),
+            [t("category"), t("basis"), t("from"), t("to"), t("change"), t("rateEst"), t("signal")],
+            clues.map((c) => [
+              t(clueNames[c.key] ?? c.key),
+              t(clueBases[c.basis] ?? "basisNone"),
+              value(c, c.from),
+              value(c, c.to),
+              delta(c),
+              rate(c),
+              t(clueStatuses[c.status] ?? "clueInsufficient"),
+            ]))),
+        clues.length > 0 && h("small", { style: { display: "block" } }, t("clueNoneHint")),
+        r.estimates?.rssResidualMiB != null &&
+          h("div", null, fill("rssResidual", { value: fmtNum(r.estimates.rssResidualMiB) })),
+        r.estimates?.rssResidualMiB != null &&
+          h("small", { style: { display: "block" } }, t("rssResidualHint")),
+        h("small", { style: { display: "block" } }, t("distinguish")),
+        h("small", { style: { display: "block" } }, t("privacyRetention")),
+      );
+    }
+
     function Memory({ data }) {
       const p = data.history.at(-1), rt = data.runtime;
       const rows = Object.entries(data.gcWindow);
@@ -897,6 +1095,7 @@ window.__ModuleLoader__.load({
               ),
               h(Stats, { data }),
               data.runtime && h(Memory, { data }),
+              data.retention && h(Retention, { data }),
               h(
                 "section",
                 null,

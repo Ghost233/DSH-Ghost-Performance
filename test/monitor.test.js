@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 import { url } from "node:inspector";
+import { readFileSync } from "node:fs";
 import { Monitor, summarize } from "../monitor.js";
 import { apply } from "../index.js";
 
@@ -146,7 +147,11 @@ test("owner-only API, payload limits, command and disposal", async () => {
     assert.equal((await req("owner", "POST", "x".repeat(257))).code, 413);
     assert.equal((await req("owner", "POST", "{")).code, 400);
     assert.equal((await req("owner", "POST", "{}")).code, 400);
-    assert.ok((await req("owner")).data.enabled);
+    const initial = (await req("owner")).data;
+    assert.ok(initial.enabled);
+    assert.equal(initial.hostVersion, "1.0.5");
+    assert.equal(initial.retention.version, 1);
+    assert.equal(initial.retention.disclosure.heapSnapshot, false);
     assert.equal(
       (await req("owner", "POST", JSON.stringify({ action: "disable" }))).data
         .enabled,
@@ -294,7 +299,7 @@ test("profiler overhead is measured and delayed ticks retain raw stalls", async 
   await m.stop();
   await wait(120);
   const { hostVersion, report, stalls } = m.state();
-  assert.equal(hostVersion, "1.0.4");
+  assert.equal(hostVersion, "1.0.5");
   assert.ok(report.profiler.enable.ms >= 0);
   for (const phase of ["start", "stop"]) {
     assert.ok(report.profiler[phase].ms >= 179);
@@ -307,4 +312,115 @@ test("profiler overhead is measured and delayed ticks retain raw stalls", async 
   assert.ok(report.profiler.stop.stalls.length);
   m.reset();
   assert.deepEqual(m.state().stalls, []);
+});
+
+test("passive retention trend reuses ticks, pauses, resets and disposes", async (t) => {
+  const m = new Monitor();
+  t.after(() => m.dispose());
+  let s = m.state();
+  assert.equal(s.hostVersion, "1.0.5");
+  assert.equal(s.retention.version, 1);
+  assert.deepEqual(s.retention.trend, []);
+  assert.deepEqual(s.retention.gcBaselines, []);
+  assert.equal(s.retention.limits.bucketMs, 120000);
+  assert.equal(s.retention.limits.buckets, 240);
+  assert.equal(s.retention.limits.windowMs, 28800000);
+  assert.equal(s.retention.disclosure.baselineApproximate, true);
+  assert.equal(s.retention.disclosure.forcedGc, false);
+  // The existing tick path feeds one bounded bucket from the same memory sample.
+  for (let i = 0; i < 300; i++) {
+    m.last -= 1100;
+    m.tickAt -= 260;
+    m.tick();
+  }
+  s = m.state();
+  assert.equal(s.history.length, 120);
+  assert.equal(s.retention.trend.length, 1);
+  const bucket = s.retention.trend[0];
+  assert.equal(bucket.samples, 300);
+  assert.ok(bucket.peak.spacesMiB.old >= bucket.last.spacesMiB.old);
+  assert.ok(bucket.peak.rssMiB >= bucket.last.rssMiB);
+  assert.ok(bucket.first.spacesMiB.old >= 0);
+  assert.ok(Number.isFinite(bucket.gcMs));
+  const paused = m.state();
+  m.disable();
+  assert.deepEqual(m.state().retention.trend, paused.retention.trend);
+  m.reset();
+  assert.deepEqual(m.state().retention.trend, []);
+  assert.deepEqual(m.state().retention.gcBaselines, []);
+  assert.ok(m.state().retention.clues.every((c) => c.status === "insufficient"));
+  m.enable();
+  assert.equal(m.state().retention.trend.length, 0);
+});
+
+test("natural major GC records approximate post-GC baselines without forcing GC or inspector", async (t) => {
+  assert.equal(typeof globalThis.gc, "undefined", "tests must not expose a forced gc()");
+  const m = new Monitor();
+  t.after(() => m.dispose());
+  const before = url();
+  // Natural allocation pressure only; no gc() call, no heap snapshot, no inspector session.
+  let bufs = [];
+  for (let round = 0; round < 24 && m.retention.baselines.length === 0; round++) {
+    for (let i = 0; i < 16; i++) bufs.push(Buffer.alloc(4 * 1048576, i));
+    await new Promise((resolve) => setImmediate(resolve));
+    if (bufs.length > 40) bufs = [];
+  }
+  bufs = null;
+  await wait(300);
+  const s = m.state();
+  const r = s.retention;
+  assert.equal(url(), before);
+  assert.equal(url(), undefined);
+  const majors = m.gc.filter((e) => e.kind === "major").length;
+  assert.ok(r.gcBaselines.length > 0, "a natural major GC baseline was captured");
+  assert.ok(majors >= r.gcBaselines.length);
+  const b = r.gcBaselines.at(-1);
+  for (const key of ["at", "gcCount", "gcMs", "rssMiB", "heapMiB", "externalMiB", "arrayBuffersMiB",
+    "mallocedMiB", "peakMallocedMiB", "contexts", "detachedContexts", "globalHandlesMiB"]) {
+    assert.ok(Number.isFinite(b[key]), key);
+  }
+  for (const key of ["young", "old", "large", "other"]) {
+    assert.ok(Number.isFinite(b.spacesMiB[key]), key);
+  }
+  assert.ok(b.gcCount >= 1 && b.gcMs > 0 && b.rssMiB > 0 && b.heapMiB > 0);
+  assert.ok(b.at <= Date.now() && b.at > Date.now() - 60000);
+  assert.equal(r.disclosure.baselineApproximate, true);
+  assert.equal(r.disclosure.baselineSource, "gc-observer-callback");
+  assert.equal(r.disclosure.forcedGc, false);
+  assert.equal(r.disclosure.heapSnapshot, false);
+  assert.equal(r.disclosure.realReferencesObserved, false);
+  const rawLeaves = (v) =>
+    typeof v === "object" && v !== null ? Object.values(v).flatMap(rawLeaves) : [typeof v];
+  assert.ok(r.gcBaselines.every((row) => rawLeaves(row).every((type) => type === "number")));
+  assert.ok(r.trend.every((row) => rawLeaves(row).every((type) => type === "number")));
+  // Pausing disconnects the GC observer: more pressure must not append baselines.
+  const count = r.gcBaselines.length;
+  m.disable();
+  let more = [];
+  for (let round = 0; round < 12; round++) {
+    for (let i = 0; i < 16; i++) more.push(Buffer.alloc(4 * 1048576, i));
+    await new Promise((resolve) => setImmediate(resolve));
+    if (more.length > 40) more = [];
+  }
+  more = null;
+  await wait(150);
+  assert.equal(m.state().retention.gcBaselines.length, count);
+  m.reset();
+  assert.deepEqual(m.state().retention.gcBaselines, []);
+});
+
+test("retention code never takes heap snapshots, forces GC or reads object contents", () => {
+  const dir = new URL("../", import.meta.url);
+  for (const file of ["diagnostics.js", "monitor.js", "index.js", "client.js"]) {
+    const source = readFileSync(new URL(file, dir), "utf8");
+    assert.doesNotMatch(source, /takeHeapSnapshot|writeHeapSnapshot|getHeapSnapshot|queryObjects|globalThis\.gc|--expose-gc|setFlagsFromString|Runtime\.evaluate|HeapProfiler\.getObjectByHeapObjectId/, file);
+    assert.doesNotMatch(source, /(^|[^.\w])gc\s*\(/, file + " forced gc() call");
+  }
+  const monitor = readFileSync(new URL("monitor.js", dir), "utf8");
+  for (const kept of ["HeapProfiler.startSampling", "HeapProfiler.stopSampling", "Profiler.start", "new GCProfiler()"]) {
+    assert.ok(monitor.includes(kept), kept);
+  }
+  assert.match(monitor, /kind === "major"/);
+  const diagnostics = readFileSync(new URL("diagnostics.js", dir), "utf8");
+  assert.doesNotMatch(diagnostics, /getHeapSnapshot|writeHeapSnapshot|queryObjects/);
 });
