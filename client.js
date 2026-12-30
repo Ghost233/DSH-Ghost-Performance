@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require("react"),
       h = React.createElement;
-    const clientVersion = "1.0.5";
+    const clientVersion = "1.0.6";
     let t;
     const dict = {
       zh: {

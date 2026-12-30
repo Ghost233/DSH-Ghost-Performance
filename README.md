@@ -1,13 +1,13 @@
 # DSH-Ghost-Performance
 
-适用于 Ghost DSH Station 的 Host 性能诊断插件。按当前 DSH 0.4.0-alpha.1 设计，无第三方运行时依赖。
+适用于 Ghost DSH Station 的 Host 性能诊断插件。支持 DSH 0.4.0-alpha.1 和 0.4.1-alpha.1，无第三方运行时依赖。
 
 ## 安装与更新
 
 通过 [GitHub Releases](https://github.com/Ghost233/DSH-Ghost-Performance/releases) 分发，不发布到 npm。在 Station 插件管理中使用以下固定版本地址。
 
 ```text
-https://github.com/Ghost233/DSH-Ghost-Performance/releases/download/v1.0.5/dsh-ghost-performance-1.0.5.tgz
+https://github.com/Ghost233/DSH-Ghost-Performance/releases/download/v1.0.6/dsh-ghost-performance-1.0.6.tgz
 ```
 
 GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀填 `v`。也可以下载版本包后离线安装。
@@ -19,6 +19,10 @@ GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀�
 3. 在复现卡顿之前选择 10、30 或 60 秒，点击「开始采样」。正常操作会话，等待自动结束，也可以提前停止。关闭面板不会取消已启动的采样。
 4. 对比「全部热点」和「停顿期间」。优先检查重复出现的函数、所属包及调用方，结合发生时间复核。点击「导出 JSON」保存当前指标及最近两次完成的采样摘要。
 5. 「暂停监测」关闭指标定时器和 GC 观察器，采样时请先结束采样。「清空记录」移除内存中的指标和报告。Host 重启后重新开始监测。
+
+## 1.0.6 · 兼容 DSH 0.4.1-alpha.1
+
+保留原有采样、诊断和导出行为。
 
 ## 1.0.5 · 长期驻留诊断
 

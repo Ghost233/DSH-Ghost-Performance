@@ -1,11 +1,11 @@
 {
   "name": "dsh-ghost-performance",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "Ghost Performance · Host 延迟、内存、GC 与限时 CPU 诊断",
   "type": "module",
   "engines": {
-    "dsh": "^0.4.0-alpha.1",
+    "dsh": "^0.4.0-alpha.1 || 0.4.1-alpha.1",
     "node": ">=22"
   },
   "exports": {

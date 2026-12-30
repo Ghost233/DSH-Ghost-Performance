@@ -149,7 +149,7 @@ test("owner-only API, payload limits, command and disposal", async () => {
     assert.equal((await req("owner", "POST", "{}")).code, 400);
     const initial = (await req("owner")).data;
     assert.ok(initial.enabled);
-    assert.equal(initial.hostVersion, "1.0.5");
+    assert.equal(initial.hostVersion, "1.0.6");
     assert.equal(initial.retention.version, 1);
     assert.equal(initial.retention.disclosure.heapSnapshot, false);
     assert.equal(
@@ -299,7 +299,7 @@ test("profiler overhead is measured and delayed ticks retain raw stalls", async 
   await m.stop();
   await wait(120);
   const { hostVersion, report, stalls } = m.state();
-  assert.equal(hostVersion, "1.0.5");
+  assert.equal(hostVersion, "1.0.6");
   assert.ok(report.profiler.enable.ms >= 0);
   for (const phase of ["start", "stop"]) {
     assert.ok(report.profiler[phase].ms >= 179);
@@ -318,7 +318,7 @@ test("passive retention trend reuses ticks, pauses, resets and disposes", async 
   const m = new Monitor();
   t.after(() => m.dispose());
   let s = m.state();
-  assert.equal(s.hostVersion, "1.0.5");
+  assert.equal(s.hostVersion, "1.0.6");
   assert.equal(s.retention.version, 1);
   assert.deepEqual(s.retention.trend, []);
   assert.deepEqual(s.retention.gcBaselines, []);

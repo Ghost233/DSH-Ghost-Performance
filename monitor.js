@@ -324,7 +324,7 @@ export class Monitor {
       since = now() - 120000;
     return {
       version: 1,
-      hostVersion: "1.0.5",
+      hostVersion: "1.0.6",
       runtime,
       gcWindow: gcStats(this.gc, since, since + 120000),
       collections: this.collections ?? null,
