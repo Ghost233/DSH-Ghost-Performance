@@ -7,20 +7,20 @@
 通过 [GitHub Releases](https://github.com/Ghost233/DSH-Ghost-Performance/releases) 分发，不发布到 npm。在 Station 插件管理中使用以下固定版本地址。
 
 ```text
-https://github.com/Ghost233/DSH-Ghost-Performance/releases/download/v1.0.7/dsh-ghost-performance-1.0.7.tgz
+https://github.com/Ghost233/DSH-Ghost-Performance/releases/download/v1.0.8/dsh-ghost-performance-1.0.8.tgz
 ```
 
-GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀填 `v`。也可以下载版本包后离线安装。
+GitHub 自动更新绑定使用 `Ghost233/DSH-Ghost-Performance`，标签前缀填 `v`。
 
 ## 怎么用
 
-1. 在 Station 的插件管理页面选择对应版本的本地安装包，确认已启用。若管理器提示重启，请在方便时重启 Host。
+1. 在 Station 插件管理中通过 GitHub 来源更新并确认已启用。若管理器提示重启，请在方便时重启 Host。
 2. 在会话输入框旁点击「性能」。也可以输入 `/ghost-perf` 查看当前监测摘要。
-3. 在复现卡顿之前选择 10、30 或 60 秒，点击「开始采样」。正常操作会话，等待自动结束，也可以提前停止。关闭面板不会取消已启动的采样。
+3. 在「限时诊断」中，复现卡顿之前选择 10、30 或 60 秒，点击「开始采样」。正常操作会话，等待自动结束，也可以提前停止。关闭面板不会取消已启动的采样。
 4. 对比「全部热点」和「停顿期间」。优先检查重复出现的函数、所属包及调用方，结合发生时间复核。点击「导出 JSON」保存当前指标及最近两次完成的采样摘要。
 5. 「暂停监测」关闭指标定时器和 GC 观察器，采样时请先结束采样。「清空记录」移除内存中的指标和报告。Host 重启后重新开始监测。
 
-## 1.0.7 · 内存持有分析
+## 1.0.8 · 会话识别与性能分区
 
 打开「性能 → 会话占用 → 分析当前持有」。按估算文本量查看前 12 项，标题下方显示短 ID 与来源。展开查看完整 ID、引用位置及分类占比。旧 Host 可能只提供短 ID 或临时编号，未提供扫描接口时不显示该页。实时概览、长期趋势与限时诊断分别展示。
 

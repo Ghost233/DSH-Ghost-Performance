@@ -98,7 +98,7 @@ function modernState() {
   const base = 1700000000000;
   return {
     version: 1,
-    hostVersion: "1.0.7",
+    hostVersion: "1.0.8",
     runtime: { node: "v24.22.3", v8: "13.6", heapLimitMiB: 4096, flags: {} },
     history: [],
     stalls: [],
@@ -161,7 +161,7 @@ test("1.0.0 reports keep the dock, hotspots and export available", () => {
   assert.doesNotMatch(view.text, /NaN|undefined ms|逐次停顿/);
 });
 
-test("1.0.7 retention panel renders bilingual clues, baseline approximation and estimates", () => {
+test("1.0.8 retention panel renders bilingual clues, baseline approximation and estimates", () => {
   const zh = mount(modernState(), "zh");
   for (const value of [
     "长期驻留分析",
@@ -221,11 +221,11 @@ test("1.0.7 retention panel renders bilingual clues, baseline approximation and 
   assert.doesNotMatch(en.text, /NaN|undefined|[{}]/);
 });
 
-test("export JSON includes bounded retention data and version 1.0.7", () => {
+test("export JSON includes bounded retention data and version 1.0.8", () => {
   const view = mount(modernState(), "zh");
   const exported = view.export();
-  assert.equal(exported.clientVersion, "1.0.7");
-  assert.equal(exported.hostVersion, "1.0.7");
+  assert.equal(exported.clientVersion, "1.0.8");
+  assert.equal(exported.hostVersion, "1.0.8");
   assert.equal(exported.retention.version, 1);
   assert.equal(exported.retention.trend.length, 1);
   assert.deepEqual(Object.keys(exported.retention.trend[0]),
