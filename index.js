@@ -28,8 +28,13 @@ export function apply(ctx) {
             };
             if (peer?.principal?.kind !== "owner")
               return send(peer?.principal ? 403 : 401, {});
+            const state = known => ({
+              ...monitor.state(known),
+              ...(req.headers["x-ghost-labels"] === "1" && monitor.holders
+                ? { holderLabels: monitor.holderLabels } : {}),
+            });
             if (req.method === "GET")
-              return send(200, monitor.state(req.headers["x-ghost-report"]));
+              return send(200, state(req.headers["x-ghost-report"]));
             if (req.method !== "POST") return send(405, {});
             if (
               req.headers["x-ghost-performance"] !== "1" ||
@@ -56,9 +61,11 @@ export function apply(ctx) {
                   if (!monitor.clock || monitor.recording) return send(409, {});
                   monitor.scanning = true;
                   try {
-                    const report = await scanHolders(ctx, () => monitor.disposed || res.destroyed);
+                    const labels = [];
+                    const report = await scanHolders(ctx, () => monitor.disposed || res.destroyed, labels);
                     if (monitor.disposed || res.destroyed) return;
                     monitor.holders = report;
+                    monitor.holderLabels = labels;
                   } finally {
                     monitor.scanning = false;
                   }
@@ -84,7 +91,7 @@ export function apply(ctx) {
                 default:
                   return send(400, {});
               }
-              return send(200, monitor.state());
+              return send(200, state());
             } catch {
               return send(409, {
                 error: monitor.error || "请检查监测状态、采样时长或调试器占用",

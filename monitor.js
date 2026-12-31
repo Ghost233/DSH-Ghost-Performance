@@ -478,7 +478,7 @@ export class Monitor {
     this.report = null;
     this.previous = null;
     this.allocation = this.collections = null;
-    this.holders = this.survivors = null;
+    this.holderLabels = this.holders = this.survivors = null;
     clearRetention(this.retention);
     this.max = 0;
     this.cpu = process.cpuUsage();

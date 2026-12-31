@@ -253,6 +253,11 @@ test("holder panel, survivor locations, export and older host", () => {
   for (const value of ["分析当前持有", "部分结果", "1.000 MiB", "abc12345", "Session.log", "tool/result", "example-module"]) assert.ok(view.text.includes(value), value);
   assert.match(mount(state, "en").text, /Analyze current holders/);
   assert.deepEqual(view.export().holders, state.holders);
+  state.holderLabels = [{ id: "session-abc12345-2222", title: "仅页面可见" }];
+  const labeled = mount(state);
+  for (const text of ["实时概览", "会话占用", "长期趋势", "限时诊断", "仅页面可见", "session-abc12345-2222"])
+    assert.ok(labeled.text.includes(text), text);
+  assert.doesNotMatch(JSON.stringify(labeled.export()), /holderLabels|仅页面可见|abc12345-2222/);
 });
 
 test("retention dictionary keys exist in both languages", () => {

@@ -282,7 +282,10 @@ window.__ModuleLoader__.load({
     Object.assign(dict.zh, {
       holdersTitle: "内存持有分析 · 会话", scanHolders: "分析当前持有",
       holderHelp: "检查已加载会话、插件状态与查询冷缓存。按字符串长度 × 2 估算文本量，非实际堆大小。跨批共享对象和重复文本可能高估。导出含会话短 ID，不含正文。",
-      holderStats: "已加载 {live} · 冷缓存 {cold} · 含状态的会话 {states} · 已扫 {scanned}/{events} 项 · 文本约 {size} MiB",
+      overview: "实时概览", sessionsPage: "会话占用", trendPage: "长期趋势", recordPage: "限时诊断",
+      method: "估算方式与导出说明",
+      textSize: "估算文本量", stateCount: "含状态的会话", scanned: "已扫描", items: "条数",
+      untitled: "无可用标题", breakdown: "事件或状态占本项文本量的比例",
       holderPartial: "仅有部分结果。服务不可用、达到扫描上限或跳过了不支持的对象。",
       holderEmpty: "未发现可统计的会话事件。", holderRank: "按文本量排序 · 最多 12 项，展开查看事件或状态类型",
       live: "已加载", cold: "冷缓存", state: "插件状态", otherEvent: "其他", holderPath: "持有路径",
@@ -341,7 +344,10 @@ window.__ModuleLoader__.load({
     Object.assign(dict.en, {
       holdersTitle: "Memory holders · Sessions", scanHolders: "Analyze current holders",
       holderHelp: "Loaded sessions, plugin state and query cache only. Text length × 2 estimates payload, not heap size. Shared objects across batches and repeated strings can inflate estimates. Export includes short session IDs, never bodies.",
-      holderStats: "Loaded {live} · Cached {cold} · Sessions with state {states} · {scanned}/{events} items scanned · ~{size} MiB text",
+      overview: "Overview", sessionsPage: "Sessions", trendPage: "Trends", recordPage: "Profiling",
+      method: "Estimation and export details",
+      textSize: "Est. text", stateCount: "With state", scanned: "Scanned", items: "Count",
+      untitled: "Title unavailable", breakdown: "Event or state share of this entry’s text",
       holderPartial: "Partial results. A service was unavailable, a limit was reached or values were skipped.",
       holderEmpty: "No session events to measure.", holderRank: "Top 12 by text size · expand for event or state types",
       live: "Loaded", cold: "Cached", state: "Plugin state", otherEvent: "Other", holderPath: "Reference path",
@@ -400,19 +406,32 @@ window.__ModuleLoader__.load({
     const css = `
       .gp-memory{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.gp-memory summary{cursor:pointer;font-weight:600;padding:8px 0}.gp-scroll{overflow-x:auto}.gp-memory table{width:100%;border-collapse:collapse;font-size:13px}.gp-memory caption{text-align:left;color:var(--muted);padding-top:6px}.gp-memory :is(th,td){padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}.gp-memory th:first-child{text-align:left;white-space:normal;min-width:5em}.gp-memory th[scope=row]{font-weight:500}.gp-spaces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px;margin:8px 0}.gp-spaces>div{background:var(--soft);border-radius:9px;padding:10px}.gp-spaces meter{display:block;width:100%}.gp-panel .gp-maincontent{grid-template-columns:minmax(0,1fr)}
       .gp-report details{border-bottom:1px solid var(--line);padding:9px 0;overflow-wrap:anywhere}.gp-report summary{cursor:pointer}.gp-report strong{color:var(--blue)}.gp-chain{background:var(--soft);border-radius:10px;padding:12px;margin-top:6px;line-height:1.8}.gp-gc{display:flex;gap:10px;flex-wrap:wrap;margin:6px 0}.gp-report table{width:100%;table-layout:fixed;border-collapse:collapse;font:inherit;margin:10px 0}.gp-report :is(td,th){text-align:right;padding:7px 3px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.gp-report :is(td,th):first-child{text-align:left;width:46%}.gp-report summary:focus-visible{outline:2px solid var(--blue)}
-      .gp-panel{--ink:var(--dsw-alias-label-primary,#172842);--blue:#2554cb;--soft:#eff4ff;--muted:var(--dsw-alias-label-secondary,#506380);--line:var(--dsw-alias-border-l1,#d6e0ef);--paper:var(--dsw-alias-bg-l1,white);background:var(--paper);color:var(--ink);width:min(740px,94vw);max-height:88dvh;overscroll-behavior:contain;box-sizing:border-box;border:1px solid var(--line);border-radius:18px;padding:0;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+      .gp-panel{--ink:var(--dsw-alias-label-primary,#172842);--blue:#2554cb;--soft:#eff4ff;--muted:var(--dsw-alias-label-secondary,#506380);--line:var(--dsw-alias-border-l1,#d6e0ef);--paper:var(--dsw-alias-bg-l1,white);background:var(--paper);color:var(--ink);max-height:88dvh;overscroll-behavior:contain;box-sizing:border-box;border:1px solid var(--line);border-radius:18px;padding:0;font:14px/1.55 system-ui,sans-serif;font-variant-numeric:tabular-nums}
       .gp-panel::backdrop{background:#101d3990}.gp-panel *{box-sizing:border-box}.gp-panel header,.gp-actions,.gp-heading{display:flex;align-items:center;gap:9px;flex-wrap:wrap}.gp-panel header{position:sticky;top:0;background:var(--paper);z-index:1;padding:15px 20px;border-bottom:1px solid var(--line)}
       .gp-panel h2,.gp-panel h3{margin:0;font-size:16px;color:inherit}.gp-panel h2{font-size:18px}.gp-panel .gp-spacer{flex:1}.gp-panel .gp-maincontent{padding:18px 20px;display:grid;gap:16px}.gp-panel section{min-width:0}.gp-panel small,.gp-muted{font-size:13px;color:var(--muted)}
       .gp-panel button,.gp-panel select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:6px 11px;border-radius:9px;cursor:pointer}.gp-panel button:hover{background:var(--soft)}.gp-panel button:focus-visible,.gp-panel select:focus-visible{outline:3px solid #679efe}.gp-panel button:disabled{opacity:.55;cursor:default}.gp-panel button.gp-main{background:var(--blue);color:var(--paper);border-color:var(--blue);font-weight:650}.gp-panel button[aria-pressed=true]{background:var(--soft);color:var(--blue);border-color:var(--blue)}
       .gp-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.gp-metric{border-radius:12px;background:var(--soft);padding:12px}.gp-metric b{display:block;font-size:22px;letter-spacing:-.6px}.gp-metric em{font:12px system-ui;margin-left:4px}.gp-heading{margin-bottom:8px}.gp-plot{height:94px;display:flex;align-items:end;gap:1px;position:relative;border-bottom:1px solid var(--line);background:var(--soft);border-radius:10px 10px 0 0;overflow:hidden}.gp-plot i{flex:1;background:#4c83e8;min-width:0}.gp-plot i.hot{background:#e97832}.gp-plot span{position:absolute;width:100%;left:0;border-top:1px dashed #cb692c;text-align:right;color:var(--ink);font-size:12px;line-height:18px}.gp-plot span b{background:var(--paper);padding:0 5px}.gp-panel ol{list-style:none;padding:0;margin:6px 0}.gp-panel li{display:flex;gap:8px;align-items:center;border-bottom:1px solid var(--line);padding:7px 0}.gp-panel li>div{flex:1;min-width:0;overflow-wrap:anywhere}.gp-panel li strong{color:var(--blue)}.gp-panel .gp-badge{border-radius:8px;background:var(--soft);padding:3px 8px;color:var(--blue);font-size:13px}.gp-panel .gp-alert{color:#b44b15}.gp-panel .gp-actions{margin-top:9px}.gp-panel progress{width:100%;accent-color:var(--blue)}
       @media(max-width:560px){.gp-memory :is(th,td){padding:5px 3px}.gp-memory th:first-child{min-width:3.5em}.gp-grid{grid-template-columns:1fr 1fr}.gp-panel .gp-maincontent,.gp-panel header{padding:12px}.gp-panel .gp-metric b{font-size:20px}}
+      .gp-panel{width:min(940px,96vw);overflow:auto;scroll-padding-top:130px}
+      .gp-panel header{padding:12px 18px;gap:8px}.gp-panel nav{display:flex;width:100%;gap:4px;background:var(--soft);padding:4px;border-radius:12px}
+      .gp-panel nav button{flex:1;padding:7px 2px;border:0;background:none}.gp-panel nav button[aria-pressed=true]{background:var(--paper);box-shadow:0 2px 0 var(--line);font-weight:650}
+      .gp-page:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);gap:16px}.gp-page>section:not(.gp-grid){border:1px solid var(--line);border-radius:14px;padding:16px;overflow-wrap:anywhere}
+      .gp-page h3{margin-bottom:6px}.gp-page .gp-heading h3{margin:0}.gp-panel :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+      .gp-holders .gp-grid{margin:14px 0}.gp-holders .gp-metric b{font-size:17px;letter-spacing:0}.gp-holder{border-top:1px solid var(--line)}
+      .gp-holders .gp-method summary{color:var(--muted);font-size:13px;font-weight:400;padding:2px 0}
+      .gp-holder summary{display:grid;grid-template-columns:1em 2em minmax(0,1fr) auto;align-items:center;gap:8px;padding:12px 6px}.gp-holder summary::-webkit-details-marker{display:none}
+      .gp-holder summary:before{content:"›";font-size:20px;text-align:center}.gp-holder[open] summary:before{transform:rotate(90deg)}.gp-holder summary:hover,.gp-holder[open]{background:var(--soft)}
+      .gp-holder summary small{display:block;font-weight:400}.gp-rank{color:var(--muted);text-align:center}.gp-amount{text-align:right;color:var(--blue);min-width:8.5em}
+      .gp-bar,.gp-bar span{display:block;height:4px;background:var(--line);border-radius:4px}.gp-bar span{background:var(--blue)}.gp-detail{padding:12px;background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-bottom:10px}.gp-detail code{user-select:all}
+      .gp-panel .gp-footer{border-top:1px solid var(--line);padding-top:10px}.gp-panel .gp-footer .gp-actions{margin:0 0 6px}
+      @media(max-width:600px){.gp-panel .gp-maincontent,.gp-page>section:not(.gp-grid),.gp-panel header{padding:10px}.gp-panel nav button{font-size:13px}.gp-holder summary{gap:4px;grid-template-columns:10px 18px minmax(0,1fr) auto;padding:10px 0}.gp-amount{font-size:13px;min-width:7em}.gp-panel h2{font-size:15px}.gp-panel button{padding:6px}.gp-panel .gp-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.gp-detail{padding:6px}}
       @media(prefers-color-scheme:dark){.gp-panel{--paper:#152238;--ink:#f2f6ff;--muted:#b9c8df;--blue:#96bdff;--soft:#203554;--line:#38506e}.gp-panel .gp-alert{color:#ffbe8b}}
     `;
     const time = (t) =>
       new Date(t).toLocaleTimeString("zh-CN", { hour12: false });
     const button = (label, onClick, props = {}) =>
       h("button", { type: "button", onClick, ...props }, label);
-    function download(data) {
+    function download({ holderLabels, ...data }) {
       const url = URL.createObjectURL(
         new Blob(
           [
@@ -859,24 +878,39 @@ window.__ModuleLoader__.load({
     };
     const clueBases = { gcBaseline: "basisGC", trend: "basisTrend", none: "basisNone" };
 
-    function Holders({ report: r, scan, disabled }) {
-      const size = bytes => fmtNum(bytes / 1048576, 3);
-      return h("section", { className: "gp-memory" },
-        h("h3", null, t("holdersTitle")),
-        h("small", null, t("holderHelp")),
-        h("div", { className: "gp-actions" }, button(t("scanHolders"), scan, { disabled }),
-          r && h("small", null, `${time(r.at)} · ${r.ms} ms`)),
-        r && h("div", { role: "status" }, fill("holderStats", {
-          live: r.live ?? "—", cold: r.cold ?? "—", states: r.states ?? "—", scanned: r.scanned, events: r.events, size: size(r.total),
-        })),
+    function Holders({ report: r, labels, scan, disabled }) {
+      const size = bytes => fmtNum(bytes / 1048576, 3) + " MiB";
+      return h("section", { className: "gp-memory gp-holders" },
+        h("div", { className: "gp-heading" }, h("h3", null, t("holdersTitle")),
+          h("span", { className: "gp-spacer" }),
+          r && h("small", null, `${time(r.at)} · ${r.ms} ms`),
+          button(t("scanHolders"), scan, { disabled, className: "gp-main" })),
+        h("details", { className: "gp-method" },
+          h("summary", null, t("method")), h("small", null, t("holderHelp"))),
+        r && h("div", { className: "gp-grid", role: "status" },
+          ...[["textSize", size(r.total)], ["live", r.live], ["cold", r.cold], ["stateCount", r.states]].map(([key, value]) =>
+            h("div", { key, className: "gp-metric" }, h("small", null, t(key)), h("b", null, value ?? "—")))),
         r && (r.partial || r.skipped > 0 || r.live == null || r.cold == null || r.states == null) &&
           h("div", { className: "gp-alert" }, t("holderPartial")),
-        r && h("small", null, t(r.events ? "holderRank" : "holderEmpty")),
-        r?.top.map((row, i) => h("details", { key: `${r.at}-${i}` },
-          h("summary", null, `${i + 1}. ${t(row.origin)} · ${row.prefix} · ${size(row.bytes)} MiB · ${row.scanned}/${row.count}`),
-          h("small", null, t("holderPath") + " · " + ({ live: "sessions → Session.log", cold: "sessionQuery → _observations.cache → events", state: "sessionData → states → cells → state" })[row.origin]),
-          ...row.groups.map(g => h("div", { key: g.kind },
-            `${g.kind === "other" ? t("otherEvent") : g.kind} × ${g.count} · ${size(g.bytes)} MiB`)))));
+        r && h("div", { className: "gp-heading" }, h("small", null, t(r.events ? "holderRank" : "holderEmpty")),
+          h("span", { className: "gp-spacer" }), h("small", null, `${t("scanned")} ${r.scanned}/${r.events}`)),
+        r?.top.map((row, i) => {
+          const label = labels?.[i];
+          return h("details", { className: "gp-holder", key: `${r.at}-${i}` },
+            h("summary", null,
+              h("span", { className: "gp-rank" }, i + 1),
+              h("span", null, h("b", { dir: "auto" }, label?.title || t("untitled")),
+                h("small", null, h("code", null, row.prefix), " · ", t(row.origin))),
+              h("span", { className: "gp-amount" }, size(row.bytes),
+                h("small", null, pct(row.bytes, r.total)),
+                h("span", { className: "gp-bar" }, h("span", { style: { width: pct(row.bytes, r.total) } })))),
+            h("div", { className: "gp-detail" },
+              h("div", null, "ID · ", h("code", null, label?.id || row.prefix)),
+              h("small", null, `${t("scanned")} ${row.scanned}/${row.count} · ${t("holderPath")} · `,
+                ({ live: "sessions → Session.log", cold: "sessionQuery → _observations.cache → events", state: "sessionData → states → cells → state" })[row.origin]),
+              table(t("breakdown"), [t("kind"), t("items"), t("textSize"), "%"],
+                row.groups.map(g => [g.kind === "other" ? t("otherEvent") : g.kind, g.count, size(g.bytes), pct(g.bytes, row.bytes)]))));
+        }));
     }
     function Retention({ data }) {
       const r = data.retention;
@@ -1001,6 +1035,7 @@ window.__ModuleLoader__.load({
         [busy, setBusy] = React.useState(false),
         [seconds, setSeconds] = React.useState(10),
         [choice, setMode] = React.useState("cpu"),
+        [page, setPage] = React.useState("overview"),
         [error, fail] = React.useState("");
       async function request(action) {
         if (!action && current.current) return;
@@ -1014,9 +1049,10 @@ window.__ModuleLoader__.load({
         try {
           const resp = await fetch("/api/ghost-performance", {
             cache: "no-store",
-            headers: known.current
-              ? { "X-Ghost-Report": String(known.current) }
-              : {},
+            headers: {
+              "X-Ghost-Labels": "1",
+              ...(known.current ? { "X-Ghost-Report": String(known.current) } : {}),
+            },
             credentials: "same-origin",
             signal: c.signal,
             ...(action
@@ -1025,6 +1061,7 @@ window.__ModuleLoader__.load({
                   headers: {
                     "Content-Type": "application/json",
                     "X-Ghost-Performance": "1",
+                    "X-Ghost-Labels": "1",
                   },
                   body: JSON.stringify({ action, seconds }),
                 }
@@ -1075,6 +1112,11 @@ window.__ModuleLoader__.load({
       const rec = data?.recording,
         mode = rec?.mode ?? (data?.runtime ? choice : "cpu"),
         enabled = data?.enabled;
+      const pages = ["overview"];
+      if (data && "holders" in data) pages.push("sessionsPage");
+      if (data?.retention) pages.push("trendPage");
+      pages.push("recordPage");
+      const active = pages.includes(page) ? page : "overview";
       return h(
         "dialog",
         {
@@ -1104,6 +1146,9 @@ window.__ModuleLoader__.load({
           h("span", { className: "gp-spacer" }),
           button(t("reload"), () => request(), { disabled: busy }),
           button(t("close"), () => ref.current.close(), { autoFocus: true }),
+          data && h("nav", { "aria-label": t("title") }, ...pages.map(key =>
+            button(t(key), () => { setPage(key); ref.current.scrollTop = 0; },
+              { key, "aria-pressed": active === key }))),
         ),
         h(
           "div",
@@ -1114,96 +1159,93 @@ window.__ModuleLoader__.load({
               React.Fragment,
               null,
               !enabled && h("small", null, t("saved")),
-              h(
-                "div",
-                null,
-                h(
-                  "small",
-                  null,
-                  `${t("clientVer")} ${clientVersion} · Host ${data.hostVersion || t("unknownVer")}`,
-                ),
                 data.hostVersion !== clientVersion &&
                   h(
                     "div",
                     { role: "status", className: "gp-alert" },
                     t("mismatch"),
                   ),
+              h("div", { className: "gp-page", hidden: active !== "overview" },
+                h(Stats, { data }),
+                data.runtime && h(Memory, { data }),
               ),
-              h(Stats, { data }),
-              data.runtime && h(Memory, { data }),
-              "holders" in data && h(Holders, { report: data.holders, scan: () => request("holders"), disabled: busy || !!rec || !enabled }),
-              data.retention && h(Retention, { data }),
+              h("div", { className: "gp-page", hidden: active !== "sessionsPage" },
+                "holders" in data && h(Holders, { report: data.holders, labels: data.holderLabels, scan: () => request("holders"), disabled: busy || !!rec || !enabled }),
+              ),
+              h("div", { className: "gp-page", hidden: active !== "trendPage" },
+                data.retention && h(Retention, { data }),
+              ),
+              h("div", { className: "gp-page", hidden: active !== "recordPage" },
+                h(
+                  "section",
+                  null,
+                  h("h3", null, t(data.runtime ? "measure" : "diagnosis")),
+                  h("small", null, t(({ collections: "gcHelp", allocation: "allocHelp", survivors: "survivorHelp" })[mode] ?? "overhead")),
+                  h(
+                    "div",
+                    { className: "gp-actions" },
+                    data.runtime && h("select", {
+                      "aria-label": t("mode"), value: mode, disabled: busy || !!rec,
+                      onChange: e => setMode(e.target.value),
+                    }, ...["cpu", "collections", "allocation", ...("survivors" in data ? ["survivors"] : [])].map(k =>
+                      h("option", { key: k, value: k }, k === "cpu" ? "CPU" : t(k)))),
+                    rec
+                      ? h(
+                          "b",
+                          null,
+                          rec.phase === "running"
+                            ? `${t("remaining")} ${rec.left}${t("seconds")}`
+                            : t("handling"),
+                        )
+                      : h(
+                          "select",
+                          {
+                            "aria-label": t("duration"),
+                            value: seconds,
+                            onChange: (e) => setSeconds(Number(e.target.value)),
+                            disabled: busy,
+                          },
+                          ...[10, 30, 60].map((s) =>
+                            h("option", { key: s, value: s }, s, t("seconds")),
+                          ),
+                        ),
+                    button(
+                      rec ? t("stop") : t("start"),
+                      () => request(rec ? "stop" : mode === "cpu" ? "start" : mode),
+                      {
+                        className: "gp-main",
+                        disabled:
+                          busy || !enabled || (!!rec && rec.phase !== "running"),
+                      },
+                    ),
+                  ),
+                  rec &&
+                    h("progress", {
+                      "aria-label": t("progress"),
+                      max: rec.seconds,
+                      value: rec.seconds - rec.left,
+                    }),
+                  data.error && h("p", { role: "alert" }, data.error),
+                ),
+                data.runtime && h(DiagnosticResult, { data }),
+                data.report &&
+                  h(Report, {
+                    key: data.reportId,
+                    r: data.report,
+                    prev: data.previous,
+                  }),
+              ),
               h(
                 "section",
-                null,
-                h("h3", null, t(data.runtime ? "measure" : "diagnosis")),
-                h("small", null, t(({ collections: "gcHelp", allocation: "allocHelp", survivors: "survivorHelp" })[mode] ?? "overhead")),
+                { className: "gp-footer" },
                 h(
                   "div",
                   { className: "gp-actions" },
-                  data.runtime && h("select", {
-                    "aria-label": t("mode"), value: mode, disabled: busy || !!rec,
-                    onChange: e => setMode(e.target.value),
-                  }, ...["cpu", "collections", "allocation", ...("survivors" in data ? ["survivors"] : [])].map(k =>
-                    h("option", { key: k, value: k }, k === "cpu" ? "CPU" : t(k)))),
-                  rec
-                    ? h(
-                        "b",
-                        null,
-                        rec.phase === "running"
-                          ? `${t("remaining")} ${rec.left}${t("seconds")}`
-                          : t("handling"),
-                      )
-                    : h(
-                        "select",
-                        {
-                          "aria-label": t("duration"),
-                          value: seconds,
-                          onChange: (e) => setSeconds(Number(e.target.value)),
-                          disabled: busy,
-                        },
-                        ...[10, 30, 60].map((s) =>
-                          h("option", { key: s, value: s }, s, t("seconds")),
-                        ),
-                      ),
-                  button(
-                    rec ? t("stop") : t("start"),
-                    () => request(rec ? "stop" : mode === "cpu" ? "start" : mode),
-                    {
-                      className: "gp-main",
-                      disabled:
-                        busy || !enabled || (!!rec && rec.phase !== "running"),
-                    },
-                  ),
-                  h("span", { className: "gp-spacer" }),
                   button(
                     enabled ? t("disable") : t("enable"),
                     () => request(enabled ? "disable" : "enable"),
                     { disabled: busy || !!rec },
                   ),
-                ),
-                rec &&
-                  h("progress", {
-                    "aria-label": t("progress"),
-                    max: rec.seconds,
-                    value: rec.seconds - rec.left,
-                  }),
-                data.error && h("p", { role: "alert" }, data.error),
-              ),
-              data.runtime && h(DiagnosticResult, { data }),
-              data.report &&
-                h(Report, {
-                  key: data.reportId,
-                  r: data.report,
-                  prev: data.previous,
-                }),
-              h(
-                "section",
-                null,
-                h("small", null, t("reportId" in data ? "lastTwo" : "legacy")),
-                h(
-                  "div",
-                  { className: "gp-actions" },
                   button(t("export"), () => download(data), {
                     disabled: busy || !!rec,
                   }),
@@ -1212,6 +1254,12 @@ window.__ModuleLoader__.load({
                   }),
                   h("span", { className: "gp-spacer" }),
                   h("small", null, t("refresh")),
+                ),
+                h("div", { className: "gp-muted" }, t("reportId" in data ? "lastTwo" : "legacy")),
+                h(
+                  "small",
+                  null,
+                  `${t("clientVer")} ${clientVersion} · Host ${data.hostVersion || t("unknownVer")}`,
                 ),
               ),
             ),

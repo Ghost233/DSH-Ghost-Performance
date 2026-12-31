@@ -1,7 +1,7 @@
 import { types } from "node:util";
 import { setImmediate as yieldTurn } from "node:timers/promises";
 
-// Never emit arbitrary event names, keys, IDs or string contents.
+// Keep display metadata separate from the exportable report.
 const kinds = new Set(["tool/result", "tool/call", "tool/subcall", "assistant/message",
   "developer/message", "user/message", "assistant/thinking", "plugin/record", "session/start",
   "tool/ptc-dispatch", "tool/ptc-subcall", "tool/subcall-result", "assistant/attempt",
@@ -13,19 +13,22 @@ function field(obj, key) {
 }
 
 // Session.log and data.events share references. Visit only the accepted log.
-export async function scanHolders(ctx, cancelled = () => false) {
+export async function scanHolders(ctx, cancelled = () => false, labels = []) {
   const start = performance.now(), deadline = start + 5000;
   let slice = start, partial = false, visited = 0, skipped = 0, duplicates = 0;
   const arrays = new Set(), rows = [];
   const live = ctx.get("sessions")?.list?.();
   const cache = ctx.get("sessionQuery")?._observations?.cache;
   const sources = [];
+  const identities = new Map(), owners = new Map();
   function source(origin, id, events) {
     if (!Array.isArray(events) || types.isProxy(events)) { skipped++; return; }
     if (arrays.has(events)) { duplicates++; return; }
     arrays.add(events);
-    const prefix = typeof id === "string" && /^[a-f0-9]{8}[-a-f0-9]*$/i.test(id) ? id.slice(0, 8) : "#" + (sources.length + 1);
-    sources.push({ origin, prefix, events, count: events.length });
+    const match = typeof id === "string" && /^(?:session-)?([a-f0-9]{8})(?:-[a-f0-9]+)*$/i.exec(id);
+    const prefix = match ? match[1] : "#" + (sources.length + 1);
+    if (match && !identities.has(id)) identities.set(id, { id });
+    sources.push({ origin, prefix, identity: identities.get(id), events, count: events.length });
   }
   const registry = ctx.get("sessionData")?.states?.entries;
   if (Array.isArray(live)) for (const s of live) {
@@ -49,14 +52,19 @@ export async function scanHolders(ctx, cancelled = () => false) {
   // Bound temporary storage even on multi-GiB Hosts. Reset only between
   // events so a cycle cannot escape detection within a single event.
   const seen = new Set();
-  outer: for (const { origin, prefix, events, count } of sources) {
+  outer: for (const { origin, prefix, identity, events, count } of sources) {
     if (!count) continue;
     const row = { origin, prefix, count, scanned: 0, bytes: 0, groups: [] };
     rows.push(row);
+    owners.set(row, identity);
     const groups = new Map();
     for (let i = 0; i < count; i++) {
       if (seen.size >= 8192) seen.clear();
       const event = field(events, i), type = field(event, "type");
+      if (identity && origin !== "state" && type === "session/title") {
+        const title = field(field(event, "data"), "title");
+        identity.title = typeof title === "string" ? title.length > 180 ? title.slice(0, 180) + "…" : title : "";
+      }
       const kind = origin === "state" || kinds.has(type) ? type : "other";
       let group = groups.get(kind);
       if (!group) {
@@ -103,7 +111,10 @@ export async function scanHolders(ctx, cancelled = () => false) {
   }
   const largest = (a, b) => b.bytes - a.bytes;
   const top = rows.sort(largest).slice(0, 12);
-  for (const row of top) row.groups.sort(largest);
+  for (const row of top) {
+    row.groups.sort(largest);
+    labels.push(owners.get(row) ?? null);
+  }
   return { at: Date.now(), ms: Math.round(performance.now() - start), total, partial, skipped, duplicates,
     live: Array.isArray(live) ? live.length : null, cold: cache instanceof Map ? cache.size : null,
     states: registry instanceof Map ? sources.filter(s => s.origin === "state").length : null,

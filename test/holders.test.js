@@ -35,6 +35,44 @@ test("resident state uses existing cells, ignores unknown labels and never rebui
   assert.doesNotMatch(JSON.stringify(result), /sensitive-key|private|subagent/);
 });
 
+test("prefixed sessions keep the correct display identity after ranking without exporting it", async () => {
+  const id = "session-e4ce355d-15d7-40e4-8c57-9d988f7dec74";
+  const title = value => ({ type: "session/title", data: { title: value } });
+  const view = {}, labels = [];
+  const entries = new Map([["timeline", { cells: new WeakMap([[view, { state: "x".repeat(200) }]]) }]]);
+  const ctx = context([{ id, data: { view }, log: [title("old"), title("同名会话")] }],
+    new Map([["12345678-0000", { events: [title("同名会话")] }]]));
+  const r = await scanHolders({ get: k => k === "sessionData" ? { states: { entries } } : ctx.get(k) }, undefined, labels);
+  assert.deepEqual(r.top.map(row => row.prefix), ["e4ce355d", "e4ce355d", "12345678"]);
+  assert.deepEqual(labels.map(l => l.id), [id, id, "12345678-0000"]);
+  assert.ok(labels.every(l => l.title === "同名会话"));
+  assert.doesNotMatch(JSON.stringify(r), /同名会话|15d7/);
+});
+
+test("only an opted-in owner receives holder labels and reset clears them", async () => {
+  const { apply } = await import("../index.js");
+  const ctx = context([{ id: "session-12345678-aaaa", log: [{ type: "session/title", data: { title: "panel only" } }] }]);
+  let handler, dispose;
+  apply({ ...ctx, effect: fn => { dispose = fn(); }, commands: { register() {} },
+    webServer: { register(route) { handler = route.handler; } } });
+  async function request(action, labels = true, kind = "owner") {
+    let status, body;
+    await handler({ method: action ? "POST" : "GET",
+      headers: { "x-ghost-performance": "1", "content-type": "application/json", "x-ghost-labels": labels ? "1" : undefined },
+      async *[Symbol.asyncIterator]() { yield JSON.stringify({ action }); }
+    }, { writeHead(code) { status = code; }, end(json) { body = JSON.parse(json); } }, { principal: { kind } });
+    assert.equal(status, kind === "owner" ? 200 : 403);
+    return body;
+  }
+  try {
+    assert.equal((await request("holders")).holderLabels[0].title, "panel only");
+    assert.equal((await request()).holderLabels[0].id, "session-12345678-aaaa");
+    assert.deepEqual(await request(null, true, "guest"), {});
+    assert.doesNotMatch(JSON.stringify(await request(null, false)), /panel only|12345678-aaaa/);
+    assert.equal((await request("reset")).holderLabels, undefined);
+  } finally { dispose(); }
+});
+
 test("missing services, oversized values, report limit and cancellation", async () => {
   const missing = await scanHolders({ get: () => undefined });
   assert.equal(missing.live, null); assert.equal(missing.cold, null);
