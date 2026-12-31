@@ -69,7 +69,7 @@ test("manual V8 modes are exclusive, produce separate reports and clear on reset
   const m = new Monitor(); t.after(() => m.dispose());
   assert.equal(m.state().allocation, null); assert.equal(m.state().collections, null);
   await assert.rejects(m.start(10, "unknown"));
-  for (const mode of ["allocation", "collections"]) {
+  for (const mode of ["allocation", "collections", "survivors"]) {
     await m.start(10, mode);
     assert.equal(m.state().recording.mode, mode);
     await assert.rejects(m.start(10)); assert.throws(() => m.reset());
@@ -81,11 +81,13 @@ test("manual V8 modes are exclusive, produce separate reports and clear on reset
   }
   m.last -= 1100; m.tick();
   const s = m.state();
+  assert.ok(s.survivors.bytes > 0); assert.ok(s.survivors.sites.length <= 12);
   assert.ok(s.allocation.bytes > 0); assert.ok(s.collections.count > 0);
   assert.ok(s.history.at(-1).spaces.old.size > 0);
   assert.ok(s.runtime.heapLimitMiB > 0); assert.equal(url(), undefined);
   assert.doesNotMatch(JSON.stringify(s.allocation), /file:|node_modules|\/Users\//);
   m.reset(); assert.equal(m.state().collections, null); assert.equal(m.state().allocation, null);
+  assert.equal(m.state().survivors, null);
   await m.start(10, "collections"); m.dispose(); assert.equal(m.recording, null);
 });
 

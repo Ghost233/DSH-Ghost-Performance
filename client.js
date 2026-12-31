@@ -3,7 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require("react"),
       h = React.createElement;
-    const clientVersion = "1.0.6";
+    const clientVersion = "1.0.7";
     let t;
     const dict = {
       zh: {
@@ -160,7 +160,7 @@ window.__ModuleLoader__.load({
       legacy:
         "旧版 Host 仅提供基础热点。导出包含最近一次采样摘要。",
       lastTwo:
-        "保留两份 CPU 摘要、最近一次 GC 和分配采样，以及有界的长期驻留趋势与基线。导出含模块名、函数名和相对文件名，不含会话正文。",
+        "保留两份 CPU 摘要、最近一次 GC 和分配采样，以及有界的长期驻留趋势与基线。导出含模块名、函数名、相对文件名和持有分析中的会话短 ID，不含正文。",
     });
     Object.assign(dict.en, {
       profTiming: "Profiler timing",
@@ -211,7 +211,7 @@ window.__ModuleLoader__.load({
       legacy:
         "Older Host reports include basic hotspots only. Export JSON before restarting the DSH service to enable detailed analysis.",
       lastTwo:
-        "Keeps two CPU reports, the latest GC and allocation profiles, and bounded long-term retention trends and baselines. Exports include module, function and file names, without chat content.",
+        "Keeps two CPU reports, the latest GC and allocation profiles, and bounded long-term retention trends and baselines. Exports include module, function and file names and short session IDs in holder reports, without chat content.",
     });
     Object.assign(dict.zh, {
       memory: "V8 内存分区",
@@ -231,6 +231,7 @@ window.__ModuleLoader__.load({
       sumGC: "累计 ms",
       mode: "采样类型",
       collections: "GC 前后堆变化",
+      survivors: "新增未回收对象", survivorHelp: "采样期间新分配、结束时尚未回收的对象。位置是分配来源，无法证明谁在持有，也不包括采样前的对象。",
       allocation: "对象分配",
       measure: "限时诊断",
       gcHelp: "记录每次 GC 前后的 JS 堆用量。仅在采样时开启，有额外开销。",
@@ -263,6 +264,7 @@ window.__ModuleLoader__.load({
       sumGC: "Total ms",
       mode: "Profile type",
       collections: "GC heap changes",
+      survivors: "New uncollected objects", survivorHelp: "New allocations not collected by the end of sampling. Sites are allocation origins, not retaining paths. Excludes pre-existing objects.",
       allocation: "Allocations",
       measure: "Timed diagnostics",
       gcHelp: "Records heap size before and after GC. Adds overhead while active.",
@@ -278,6 +280,12 @@ window.__ModuleLoader__.load({
       sampleNote: "Percentiles use event durations. Small samples are indicative only.",
     });
     Object.assign(dict.zh, {
+      holdersTitle: "内存持有分析 · 会话", scanHolders: "分析当前持有",
+      holderHelp: "检查已加载会话、插件状态与查询冷缓存。按字符串长度 × 2 估算文本量，非实际堆大小。跨批共享对象和重复文本可能高估。导出含会话短 ID，不含正文。",
+      holderStats: "已加载 {live} · 冷缓存 {cold} · 含状态的会话 {states} · 已扫 {scanned}/{events} 项 · 文本约 {size} MiB",
+      holderPartial: "仅有部分结果。服务不可用、达到扫描上限或跳过了不支持的对象。",
+      holderEmpty: "未发现可统计的会话事件。", holderRank: "按文本量排序 · 最多 12 项，展开查看事件或状态类型",
+      live: "已加载", cold: "冷缓存", state: "插件状态", otherEvent: "其他", holderPath: "持有路径",
       retention: "长期驻留分析",
       retentionHelp:
         "复用每秒采样记录长期分区趋势，仅在自然主回收后读取近似基线。不强制 GC、不抓堆快照、不读取对象内容或缓存数据。",
@@ -321,16 +329,22 @@ window.__ModuleLoader__.load({
       perMinMiB: " MiB/分钟",
       perMinCount: " 个/分钟",
       distinguish:
-        "实测：趋势桶的首末读数与逐项峰值、主回收回调后的数值基线。估算：变化量、增速、线索分类与差值；本分析不读取对象引用，真实引用链始终不可见。",
+        "实测：趋势桶的首末读数与逐项峰值、主回收回调后的数值基线。估算：变化量、增速、线索分类与差值；长期趋势不读取对象引用，真实引用链始终不可见。",
       rssResidual: "常驻内存差值估算：{value} MiB（RSS − JS 堆已用 − 外部内存）",
       rssResidualHint:
         "差值估算包含已提交未用的堆页、代码、栈、分配器碎片与原生内存，不是泄漏量，也不能与分区值相加。",
       clueNoneHint:
         "原生 malloc、上下文与已分离上下文只在主回收后读取，至少需要两次主回收基线才能比较；跨度不足一分钟不外推每分钟增速。",
       privacyRetention:
-        "不抓堆快照、不强制 GC、不读取缓存或对象内容；导出仅含数值、时间与类别代码。",
+        "不抓堆快照、不强制 GC。长期趋势不读取缓存或对象内容，只导出数值、时间与类别代码。",
     });
     Object.assign(dict.en, {
+      holdersTitle: "Memory holders · Sessions", scanHolders: "Analyze current holders",
+      holderHelp: "Loaded sessions, plugin state and query cache only. Text length × 2 estimates payload, not heap size. Shared objects across batches and repeated strings can inflate estimates. Export includes short session IDs, never bodies.",
+      holderStats: "Loaded {live} · Cached {cold} · Sessions with state {states} · {scanned}/{events} items scanned · ~{size} MiB text",
+      holderPartial: "Partial results. A service was unavailable, a limit was reached or values were skipped.",
+      holderEmpty: "No session events to measure.", holderRank: "Top 12 by text size · expand for event or state types",
+      live: "Loaded", cold: "Cached", state: "Plugin state", otherEvent: "Other", holderPath: "Reference path",
       retention: "Long-term retention",
       retentionHelp:
         "Reuses per-second samples for long-term space trends and reads approximate baselines only after natural major GC. No forced GC, heap snapshots, object contents or cache data.",
@@ -381,7 +395,7 @@ window.__ModuleLoader__.load({
       clueNoneHint:
         "Native malloc, contexts and detached contexts are read only after major GC; at least two baselines are needed to compare. Rates are not extrapolated over spans shorter than one minute.",
       privacyRetention:
-        "No heap snapshots, forced GC, cache contents or object contents; exports contain only numbers, timestamps and category codes.",
+        "No heap snapshots or forced GC. Long-term trends include only numbers, timestamps and category codes.",
     });
     const css = `
       .gp-memory{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}.gp-memory summary{cursor:pointer;font-weight:600;padding:8px 0}.gp-scroll{overflow-x:auto}.gp-memory table{width:100%;border-collapse:collapse;font-size:13px}.gp-memory caption{text-align:left;color:var(--muted);padding-top:6px}.gp-memory :is(th,td){padding:6px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--line)}.gp-memory th:first-child{text-align:left;white-space:normal;min-width:5em}.gp-memory th[scope=row]{font-weight:500}.gp-spaces{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:8px;margin:8px 0}.gp-spaces>div{background:var(--soft);border-radius:9px;padding:10px}.gp-spaces meter{display:block;width:100%}.gp-panel .gp-maincontent{grid-template-columns:minmax(0,1fr)}
@@ -845,6 +859,25 @@ window.__ModuleLoader__.load({
     };
     const clueBases = { gcBaseline: "basisGC", trend: "basisTrend", none: "basisNone" };
 
+    function Holders({ report: r, scan, disabled }) {
+      const size = bytes => fmtNum(bytes / 1048576, 3);
+      return h("section", { className: "gp-memory" },
+        h("h3", null, t("holdersTitle")),
+        h("small", null, t("holderHelp")),
+        h("div", { className: "gp-actions" }, button(t("scanHolders"), scan, { disabled }),
+          r && h("small", null, `${time(r.at)} · ${r.ms} ms`)),
+        r && h("div", { role: "status" }, fill("holderStats", {
+          live: r.live ?? "—", cold: r.cold ?? "—", states: r.states ?? "—", scanned: r.scanned, events: r.events, size: size(r.total),
+        })),
+        r && (r.partial || r.skipped > 0 || r.live == null || r.cold == null || r.states == null) &&
+          h("div", { className: "gp-alert" }, t("holderPartial")),
+        r && h("small", null, t(r.events ? "holderRank" : "holderEmpty")),
+        r?.top.map((row, i) => h("details", { key: `${r.at}-${i}` },
+          h("summary", null, `${i + 1}. ${t(row.origin)} · ${row.prefix} · ${size(row.bytes)} MiB · ${row.scanned}/${row.count}`),
+          h("small", null, t("holderPath") + " · " + ({ live: "sessions → Session.log", cold: "sessionQuery → _observations.cache → events", state: "sessionData → states → cells → state" })[row.origin]),
+          ...row.groups.map(g => h("div", { key: g.kind },
+            `${g.kind === "other" ? t("otherEvent") : g.kind} × ${g.count} · ${size(g.bytes)} MiB`)))));
+    }
     function Retention({ data }) {
       const r = data.retention;
       if (!r) return null;
@@ -941,7 +974,7 @@ window.__ModuleLoader__.load({
     }
 
     function DiagnosticResult({ data }) {
-      const c = data.collections, a = data.allocation;
+      const c = data.collections;
       const title = (label, r) => `${t(label)} · ${time(r.started)} · ${(r.durationMs / 1000).toFixed(1)} s`;
       return h(React.Fragment, null,
         c && h("section", { className: "gp-memory" },
@@ -950,11 +983,14 @@ window.__ModuleLoader__.load({
             c.types.map(r => [r.type, r.count, r.totalMs, r.p95Ms, r.p99Ms])) : t("gcEmpty"),
           c.count > 0 && table(t("lastGC"), [t("kind"), "ms", t("before"), t("after"), t("delta")],
             c.events.slice(-8).reverse().map(r => [r.gcType, r.ms, r.beforeMiB, r.afterMiB, r.deltaMiB]))),
-        a && h("section", { className: "gp-memory" },
-          h("h3", null, title("allocation", a)),
-          a.bytes ? table(t("sites"), [t("location"), "MiB", "%"],
+        ...["survivors", "allocation"].map(mode => {
+          const a = data[mode];
+          return a && h("section", { className: "gp-memory", key: mode },
+          h("h3", null, title(mode, a)),
+          a.bytes ? table(t(mode === "survivors" ? "survivorHelp" : "sites"), [t("location"), "MiB", "%"],
             a.sites.map(r => [[r.module, r.fn, r.source].filter(Boolean).join(" / "),
-              (r.bytes / 1048576).toFixed(2), (100 * r.bytes / a.bytes).toFixed(1)])) : t("noSites")));
+              (r.bytes / 1048576).toFixed(2), (100 * r.bytes / a.bytes).toFixed(1)])) : t("noSites"));
+        }));
     }
 
     function Panel({ close }) {
@@ -1095,19 +1131,20 @@ window.__ModuleLoader__.load({
               ),
               h(Stats, { data }),
               data.runtime && h(Memory, { data }),
+              "holders" in data && h(Holders, { report: data.holders, scan: () => request("holders"), disabled: busy || !!rec || !enabled }),
               data.retention && h(Retention, { data }),
               h(
                 "section",
                 null,
                 h("h3", null, t(data.runtime ? "measure" : "diagnosis")),
-                h("small", null, t(mode === "collections" ? "gcHelp" : mode === "allocation" ? "allocHelp" : "overhead")),
+                h("small", null, t(({ collections: "gcHelp", allocation: "allocHelp", survivors: "survivorHelp" })[mode] ?? "overhead")),
                 h(
                   "div",
                   { className: "gp-actions" },
                   data.runtime && h("select", {
                     "aria-label": t("mode"), value: mode, disabled: busy || !!rec,
                     onChange: e => setMode(e.target.value),
-                  }, ...["cpu", "collections", "allocation"].map(k =>
+                  }, ...["cpu", "collections", "allocation", ...("survivors" in data ? ["survivors"] : [])].map(k =>
                     h("option", { key: k, value: k }, k === "cpu" ? "CPU" : t(k)))),
                   rec
                     ? h(

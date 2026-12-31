@@ -324,12 +324,14 @@ export class Monitor {
       since = now() - 120000;
     return {
       version: 1,
-      hostVersion: "1.0.6",
+      hostVersion: "1.0.7",
       runtime,
       gcWindow: gcStats(this.gc, since, since + 120000),
       collections: this.collections ?? null,
       allocation: this.allocation ?? null,
+      survivors: this.survivors ?? null,
       retention: retentionView(this.retention),
+      holders: this.holders ?? null,
       enabled: !!this.clock,
       error: this.error,
       history: this.history.filter((p) => p.at >= wall(since)),
@@ -358,7 +360,7 @@ export class Monitor {
   }
   async start(seconds, mode = "cpu") {
     if (
-      !["cpu", "allocation", "collections"].includes(mode) ||
+      !["cpu", "allocation", "survivors", "collections"].includes(mode) ||
       ![10, 30, 60].includes(seconds) ||
       !this.clock ||
       this.recording ||
@@ -381,10 +383,10 @@ export class Monitor {
         r.profiler.start();
       } else {
         session.connect();
-        if (mode === "allocation") {
+        if (mode === "allocation" || mode === "survivors") {
           await measure(r, "start", () => session.post("HeapProfiler.startSampling", {
-            samplingInterval: 131072, includeObjectsCollectedByMajorGC: true,
-            includeObjectsCollectedByMinorGC: true,
+            samplingInterval: 131072, includeObjectsCollectedByMajorGC: mode === "allocation",
+            includeObjectsCollectedByMinorGC: mode === "allocation",
           }));
         } else {
           await measure(r, "enable", () => session.post("Profiler.enable"));
@@ -421,9 +423,9 @@ export class Monitor {
         this.collections = { ...timing, ...collectionSummary(profile.statistics) };
         return;
       }
-      if (r.mode === "allocation") {
+      if (r.mode === "allocation" || r.mode === "survivors") {
         const { profile } = await measure(r, "stop", () => r.session.post("HeapProfiler.stopSampling"));
-        if (!this.disposed) this.allocation = { ...timing, ...allocationSummary(profile.head, frame) };
+        if (!this.disposed) this[r.mode] = { ...timing, ...allocationSummary(profile.head, frame) };
         return;
       }
       const { profile } = await measure(r, "stop", () =>
@@ -476,6 +478,7 @@ export class Monitor {
     this.report = null;
     this.previous = null;
     this.allocation = this.collections = null;
+    this.holders = this.survivors = null;
     clearRetention(this.retention);
     this.max = 0;
     this.cpu = process.cpuUsage();

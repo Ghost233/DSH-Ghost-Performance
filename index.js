@@ -1,4 +1,5 @@
 import { Monitor } from "./monitor.js";
+import { scanHolders } from "./holders.js";
 
 export const inject = ["webServer", "commands"];
 const route = "/api/ghost-performance";
@@ -49,7 +50,20 @@ export function apply(ctx) {
               return send(400, {});
             }
             try {
+              if (monitor.scanning) return send(409, {});
               switch (body?.action) {
+                case "holders":
+                  if (!monitor.clock || monitor.recording) return send(409, {});
+                  monitor.scanning = true;
+                  try {
+                    const report = await scanHolders(ctx, () => monitor.disposed || res.destroyed);
+                    if (monitor.disposed || res.destroyed) return;
+                    monitor.holders = report;
+                  } finally {
+                    monitor.scanning = false;
+                  }
+                  break;
+                case "survivors":
                 case "allocation":
                 case "collections":
                 case "start":

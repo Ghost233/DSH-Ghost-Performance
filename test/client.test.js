@@ -98,7 +98,7 @@ function modernState() {
   const base = 1700000000000;
   return {
     version: 1,
-    hostVersion: "1.0.6",
+    hostVersion: "1.0.7",
     runtime: { node: "v24.22.3", v8: "13.6", heapLimitMiB: 4096, flags: {} },
     history: [],
     stalls: [],
@@ -161,7 +161,7 @@ test("1.0.0 reports keep the dock, hotspots and export available", () => {
   assert.doesNotMatch(view.text, /NaN|undefined ms|逐次停顿/);
 });
 
-test("1.0.6 retention panel renders bilingual clues, baseline approximation and estimates", () => {
+test("1.0.7 retention panel renders bilingual clues, baseline approximation and estimates", () => {
   const zh = mount(modernState(), "zh");
   for (const value of [
     "长期驻留分析",
@@ -221,11 +221,11 @@ test("1.0.6 retention panel renders bilingual clues, baseline approximation and 
   assert.doesNotMatch(en.text, /NaN|undefined|[{}]/);
 });
 
-test("export JSON includes bounded retention data and version 1.0.6", () => {
+test("export JSON includes bounded retention data and version 1.0.7", () => {
   const view = mount(modernState(), "zh");
   const exported = view.export();
-  assert.equal(exported.clientVersion, "1.0.6");
-  assert.equal(exported.hostVersion, "1.0.6");
+  assert.equal(exported.clientVersion, "1.0.7");
+  assert.equal(exported.hostVersion, "1.0.7");
   assert.equal(exported.retention.version, 1);
   assert.equal(exported.retention.trend.length, 1);
   assert.deepEqual(Object.keys(exported.retention.trend[0]),
@@ -240,6 +240,19 @@ test("export JSON includes bounded retention data and version 1.0.6", () => {
   assert.equal(exported.retention.disclosure.forcedGc, false);
   assert.equal(exported.retention.disclosure.realReferencesObserved, false);
   assert.equal(exported.retention.disclosure.baselineApproximate, true);
+});
+
+test("holder panel, survivor locations, export and older host", () => {
+  const state = modernState();
+  assert.doesNotMatch(mount(state).text, /分析当前持有/);
+  state.holders = { at: Date.now(), ms: 7, live: 1, cold: 0, total: 1048576, events: 2, scanned: 1, partial: true,
+    top: [{ prefix: "abc12345", origin: "live", count: 2, scanned: 1, bytes: 1048576,
+      groups: [{ kind: "tool/result", bytes: 1048576, count: 1 }] }] };
+  state.survivors = { started: Date.now(), durationMs: 500, bytes: 1024, sites: [{ module: "example-module", bytes: 1024 }] };
+  const view = mount(state);
+  for (const value of ["分析当前持有", "部分结果", "1.000 MiB", "abc12345", "Session.log", "tool/result", "example-module"]) assert.ok(view.text.includes(value), value);
+  assert.match(mount(state, "en").text, /Analyze current holders/);
+  assert.deepEqual(view.export().holders, state.holders);
 });
 
 test("retention dictionary keys exist in both languages", () => {
